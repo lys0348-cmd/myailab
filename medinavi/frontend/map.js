@@ -109,6 +109,9 @@ function showHospitalDetail(hospital, data, savedRoute = null) {
     ["응급의료기관 유형", hospital.dutyEmclsName],
     // 인접 시·도 병원이면 시·도를 함께 보여준다.
     window.medinaviJudge?.regionTag(hospital) && ["시·도", hospital.sido + " (타 시·도 · 표준지침상 더 가까우면 이송 가능)"],
+    // API에 없는 지정·인증 (data/designations.json)
+    hospital.stroke_center && ["뇌졸중센터 인증", {TSC: "재관류치료 뇌졸중센터(TSC) · 혈전용해·혈전제거술", SC: "뇌졸중센터(SC) · 혈전용해"}[hospital.stroke_center] || hospital.stroke_center],
+    hospital.cardio_center && ["심뇌혈관질환센터", hospital.cardio_center + " 심뇌혈관질환센터 (보건복지부 지정)"],
     // 추가: 국립중앙의료원 자료의 등록 진료과목. 비어 있으면 '확인 필요'로 표시된다.
     ["등록 진료과목", (hospital.departments || []).join(", ")],
     ["주소", hospital.dutyAddr],

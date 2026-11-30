@@ -74,6 +74,14 @@ def get_hospitals():
     data["illness_types"] = [label for _, label in ILLNESS_FIELDS]
     # 강원 밖 병원에 '타 시·도' 표시를 붙이도록 기준 시·도를 함께 보낸다.
     data["home_sido"] = load_regions().get("home", {}).get("sido", "강원특별자치도")
+    # API에 없는 지정·인증 정보(뇌졸중센터 인증, 심뇌혈관센터 지정)를 같은 기관에 합친다.
+    designations = load_designations()
+    for item in data.get("items", []):
+        extra = designations.get("hospitals", {}).get(item.get("hpid"), {})
+        for key in ("stroke_center", "cardio_center"):
+            if extra.get(key):
+                item[key] = extra[key]
+    data["designations"] = {key: designations[key] for key in ("stroke_center", "cardio_center") if key in designations}
 
     return data
 
@@ -333,6 +341,14 @@ def parse_hvidate(value):
         return None
 
 REGIONS_PATH = BASE_DIR / "data" / "regions.json"
+DESIGNATIONS_PATH = BASE_DIR / "data" / "designations.json"
+
+def load_designations():
+    try:
+        designations = json.loads(DESIGNATIONS_PATH.read_text(encoding = "utf-8-sig"))
+        return designations if isinstance(designations, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
 
 def load_hospital_items():
     try:
