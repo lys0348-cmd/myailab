@@ -73,11 +73,22 @@ class HospitalsAndRules(unittest.TestCase):
         self.assertEqual(wrong, [], "규칙표 이름이 실제 데이터 이름과 달라요")
         self.assertIn("pre_ktas", rules)
 
+    def test_designations_merged(self):
+        # 뇌졸중센터 인증·심뇌혈관센터 지정(data/designations.json)이 같은 기관에 합쳐져 나간다.
+        data = self.app.get_hospitals()
+        by_id = {item["hpid"]: item for item in data["items"]}
+        self.assertEqual(by_id["A2200009"].get("stroke_center"), "TSC")
+        self.assertEqual(by_id["A2200009"].get("cardio_center"), "권역")
+        self.assertEqual(by_id["A2100193"].get("stroke_center"), "SC")
+        self.assertNotIn("stroke_center", by_id["A2201730"], "철원병원은 인증이 없어요")
+        self.assertEqual(sum(1 for item in data["items"] if item.get("stroke_center")), 9)
+        self.assertIn("checked_at", data["designations"]["stroke_center"])
+
     def test_rules_follow_guideline_structure(self):
         # 표준지침(2023) 구조: 분류마다 기준(variants)·기관 등급·지침 쪽수가 있고, 중증/경증 어느 쪽이든 맞는 기준이 있어야 한다.
         rules = self.app.get_rules()
         levels = {level["id"] for level in rules["levels"]}
-        self.assertEqual(levels, {"any", "local_institution", "local_center", "trauma_center"})
+        self.assertEqual(levels, {"any", "local_institution", "local_center", "trauma_center", "stroke_center"})
         types = {item["dutyEmclsName"] for item in self.app.get_hospitals()["items"]}
         self.assertEqual(types - set(rules["facility_ranks"]), set(), "등급표에 없는 기관 유형이 있어요")
         self.assertTrue(rules["pre_ktas"]["enabled"])
@@ -106,7 +117,10 @@ class HospitalsAndRules(unittest.TestCase):
                 self.assertTrue(matched, f"{name} {severity}")
             if category.get("excluded"):
                 self.assertTrue(category.get("exclusion_reason"), name)
-        self.assertEqual({category["id"] for category in rules["categories"] if category.get("excluded")}, {"stroke", "psychiatric", "snakebite"})
+        self.assertEqual({category["id"] for category in rules["categories"] if category.get("excluded")}, {"psychiatric", "snakebite"})
+        # 뇌졸중: 선별검사 양성이면 혈전용해 가능 기관(뇌졸중센터 인증), 아니면 일반 기준 (표준지침 p.253)
+        stroke = next(category for category in rules["categories"] if category["id"] == "stroke")
+        self.assertEqual((stroke["variants"][0]["when"], stroke["variants"][0]["level"]), ({"flag": "stroke_screen"}, "stroke_center"))
 
 
 class Realtime(unittest.TestCase):

@@ -169,6 +169,13 @@
       if (!known) return {...base, status: "확인 필요", detail: "외상센터 지정 정보 미반영"};
       return {...base, status: hospital.trauma_center ? "가능" : "불가", detail: type + (hospital.trauma_center ? " · 외상센터" : "")};
     }
+    if (level.stroke_center) {
+      // 뇌졸중센터 인증(data/designations.json)을 '즉각적인 혈전용해치료가 가능한 기관'으로 본다 (표준지침 p.253).
+      const known = Boolean(window.medinaviData?.designations?.stroke_center);
+      if (!known) return {...base, status: "확인 필요", detail: "뇌졸중센터 인증 정보 미반영"};
+      const tag = hospital.stroke_center ? " · 뇌졸중센터(" + hospital.stroke_center + ")" : " · 뇌졸중센터 인증 없음";
+      return {...base, status: hospital.stroke_center ? "가능" : "불가", detail: type + tag};
+    }
     const rank = rules.facility_ranks?.[hospital.dutyEmclsName];
     if (rank == null) return {...base, status: "확인 필요", detail: type};
     return {...base, status: rank >= (level.min_rank || 0) ? "가능" : "불가", detail: type};

@@ -1,0 +1,25 @@
+{
+  "note": "API에 없는 병원 지정·인증 정보. 서버가 /api/hospitals 응답의 같은 기관(hpid)에 합쳐 보낸다. refresh_hospitals.py는 이 파일을 건드리지 않으므로 직접 갱신한다.",
+  "stroke_center": {
+    "meaning": "대한뇌졸중학회 인증. SC(뇌졸중센터) = 혈전용해제 치료를 포함한 급성기 뇌졸중 치료 가능, TSC(재관류치료 뇌졸중센터) = SC + 혈전제거술(시술). 둘 다 표준지침 p.253의 '즉각적인 혈전용해치료가 가능한 기관'으로 본다.",
+    "source": "대한뇌졸중학회 뇌졸중센터 인증병원 찾기 https://www.stroke.or.kr/hospital/ (전국 79곳)",
+    "checked_at": "2026-11-30",
+    "renewal": "인증 유효기간 3년(조건부 1년). 몇 달마다 목록을 다시 확인한다."
+  },
+  "cardio_center": {
+    "meaning": "보건복지부 지정 심뇌혈관질환센터 (권역 = 시·도 거점, 지역 = 지역 내 급성기 최종치료 24시간). 참고 표시만 한다.",
+    "source": "보건복지부 심뇌혈관질환관리위원회: 권역 14곳 재지정(2026-11-19), 지역 10곳 지정(2025-01-16)",
+    "checked_at": "2026-11-30"
+  },
+  "hospitals": {
+    "A2200008": {"name": "강릉아산병원", "stroke_center": "TSC"},
+    "A2200001": {"name": "연세대학교원주세브란스기독병원", "stroke_center": "TSC"},
+    "A2200009": {"name": "강원대학교병원", "stroke_center": "TSC", "cardio_center": "권역"},
+    "A2200013": {"name": "한림대학교춘천성심병원", "stroke_center": "TSC"},
+    "A2100040": {"name": "가톨릭대학교의정부성모병원", "stroke_center": "TSC"},
+    "A2117994": {"name": "학교법인을지학원의정부을지대학교병원", "stroke_center": "TSC", "cardio_center": "지역"},
+    "A2100039": {"name": "한양대학교구리병원", "stroke_center": "SC"},
+    "A2100193": {"name": "경기도의료원이천병원", "stroke_center": "SC"},
+    "A2700014": {"name": "의료법인안동병원", "stroke_center": "TSC", "cardio_center": "권역"}
+  }
+}

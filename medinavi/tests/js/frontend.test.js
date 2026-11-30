@@ -16,6 +16,7 @@ const mainHtml = read("frontend/index.html");
 const ids = [...html.matchAll(/\sid="([^"]+)"/g)].map(match => match[1]);
 const scripts = [...html.matchAll(/<script src="\/static\/([^"?]+)/g)].map(match => "frontend/" + match[1]);
 const hospitalsRaw = JSON.parse(read("data/hospitals.json").replace(/^﻿/, ""));
+const designationsRaw = JSON.parse(read("data/designations.json"));
 const rules = JSON.parse(read("data/recommendation_rules.json"));
 const ILLNESS = ["[재관류중재술] 심근경색", "[재관류중재술] 뇌경색", "[뇌출혈수술] 거미막하출혈", "[뇌출혈수술] 거미막하출혈 외", "[대동맥응급] 흉부",
   "[대동맥응급] 복부", "[담낭담관질환] 담낭질환", "[담낭담관질환] 담도포함질환", "[복부응급수술] 비외상", "[장중첩/폐색] 영유아", "[응급내시경] 성인 위장관",
@@ -31,6 +32,9 @@ function hospitalsResponse() {
   }
   data.illness_types = ILLNESS;
   data.home_sido = "강원특별자치도";
+  // 서버(app.py get_hospitals)처럼 지정·인증 정보를 합친다.
+  for (const item of data.items) Object.assign(item, designationsRaw.hospitals[item.hpid] ? {stroke_center: designationsRaw.hospitals[item.hpid].stroke_center, ...(designationsRaw.hospitals[item.hpid].cardio_center ? {cardio_center: designationsRaw.hospitals[item.hpid].cardio_center} : {})} : {});
+  data.designations = {stroke_center: designationsRaw.stroke_center, cardio_center: designationsRaw.cardio_center};
   return data;
 }
 
@@ -656,18 +660,49 @@ test("표준지침: 분류별 확인 항목(경련 중)과 소아 안내, 고정
   assert.match(els["confirm-required"].textContent, /^공통 수용 조건: 응급실 일반 가용 \| 지침: 심정지 → 가장 가까운 지역응급의료기관 이상/);
 });
 
-test("표준지침: 데이터가 없는 조건이 핵심인 분류(뇌졸중·정신과·뱀)는 일반 기준과 제외 사유", async () => {
+test("표준지침: 정신과·뱀은 데이터가 없어 일반 기준과 제외 사유, 뇌졸중은 선별검사 체크 전 일반 기준", async () => {
   const page = createPage({symptom: {category_id: "stroke", secondary_category_id: null, symptom_keywords: [], is_child: false, max_minutes: null}});
   await start(page);
   const {els} = page;
   await searchSymptom(page);
-  assert.match(els["confirm-required"].textContent, /⚠ 뇌졸중은 '즉각적인 혈전용해치료가 가능한 기관' 정보가 API에 없어/);
-  assert.match(els["recommend-notice"].textContent, /119구급상황관리센터에 병원 정보를 요청하세요/);
-  // 뇌경색 재관류 조건은 쓰지 않는다 (뇌경색 '불가' 병원도 순위에 들 수 있음).
-  assert.ok(page.buttonsIn("recommend-results").every(b => !/뇌경색/.test(b.textContent)));
+  assert.match(els["confirm-required"].textContent, /지침: 중증 → 지역응급의료센터 이상/);
+  assert.match(els["recommend-notice"].textContent, /선별검사가 양성이면 체크해 주세요/);
+  assert.ok(!/⚠/.test(els["confirm-required"].textContent), "뇌졸중은 이제 제외 분류가 아니에요");
+  // 체크 전에는 뇌졸중센터 인증을 요구하지 않는다.
+  assert.ok(page.buttonsIn("recommend-results").some(button => !page.hospitals.items.find(item => item.hpid === button.dataset.hpid).stroke_center));
   const ids = page.run("Array.from(document.querySelector('#confirm-category').options, option => option.value)");
   for (const id of ["stroke", "psychiatric", "snakebite"]) assert.ok(ids.includes(id), id);
   assert.ok(!ids.includes("pediatric"), "소아 일반 분류는 없앴어요");
+  const psych = createPage({symptom: {category_id: "psychiatric", secondary_category_id: null, symptom_keywords: [], is_child: false, max_minutes: null}});
+  await start(psych);
+  await searchSymptom(psych);
+  assert.match(psych.els["confirm-required"].textContent, /⚠ 행동이상·자살 환자는 정신의료기관으로/);
+});
+
+test("표준지침: 뇌졸중 선별검사 양성 → 뇌졸중센터 인증(혈전용해 가능) 병원만 순위, 인증 정보가 없으면 확인 필요", async () => {
+  const stroke = {symptom: {category_id: "stroke", secondary_category_id: null, symptom_keywords: [], is_child: false, max_minutes: null}};
+  const page = createPage(stroke);
+  await start(page);
+  await searchSymptom(page, {flags: ["stroke_screen"]});
+  const {els} = page;
+  assert.match(els["confirm-required"].textContent, /지침: 선별검사 양성 → 즉각적인 혈전용해치료가 가능한 기관 \(표준지침 p\.253, p\.54\)/);
+  const certified = new Set(Object.keys(designationsRaw.hospitals));
+  const results = page.buttonsIn("recommend-results");
+  assert.ok(results.length > 0);
+  assert.ok(results.every(button => certified.has(button.dataset.hpid)), "인증 병원만 순위에 들어요");
+  assert.match(results[0].textContent, /혈전용해 가능 기관 \(뇌졸중센터 인증\) 일치\([^)]*뇌졸중센터\((TSC|SC)\)\)/);
+  assert.match(els["recommend-notice"].textContent, /대한뇌졸중학회 뇌졸중센터 인증\(SC·TSC\)으로 판단해요/);
+  // 인증이 없는 가까운 병원은 '의료지도 필요'로만
+  assert.ok(page.buttonsIn("recommend-guided-list").every(button => !certified.has(button.dataset.hpid)));
+  // 상세: 인증 표시
+  await results[0].fire("click");
+  assert.ok(page.els["detail-fields"].children.some(item => /뇌졸중센터 인증/.test(item.textContent)));
+  // 인증 정보 파일이 없을 때: 등급 '확인 필요'
+  const none = createPage({...stroke, tweak: hospitals => { delete hospitals.designations; hospitals.items.forEach(item => { delete item.stroke_center; }); }});
+  await start(none);
+  await searchSymptom(none, {flags: ["stroke_screen"]});
+  assert.strictEqual(none.buttonsIn("recommend-results").length, 0);
+  assert.ok(none.els["recommend-unknown-list"].children.some(item => /뇌졸중센터 인증 정보 미반영/.test(item.textContent)));
 });
 
 test("표준지침: 중증외상은 권역외상센터, 정보가 없으면 확인 필요, 멀면 헬기 안내", async () => {
