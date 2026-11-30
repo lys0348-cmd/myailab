@@ -259,6 +259,30 @@ class RefreshTool(unittest.TestCase):
         self.assertEqual(sum(len(area["sigungu"]) for area in real["neighbors"]), 14)
 
 
+class ValidateTool(unittest.TestCase):
+    def test_names_and_levels(self):
+        # 사후검증 도구: 병원 이름은 정확히 같을 때만 맞추고(끝만 같은 다른 병원 방지), 중증도·증상으로 기관 등급을 정한다.
+        sys.path.insert(0, str(TESTS_DIR.parent / "tools"))
+        import validate_transfers as tool
+        hospitals = json.loads((TESTS_DIR.parent / "data" / "hospitals.json").read_text(encoding="utf-8-sig"))["items"]
+        names = tool.match_hospitals({"한림대학교부속 춘천성심병원", "강원도 원주의료원", "속초보광병원", "신태백병원",
+                                      "의료법인성지의료재단제천성지병원", "의산의료재단 강릉고려병원"}, hospitals)
+        self.assertEqual(names["한림대학교부속 춘천성심병원"], "A2200013")
+        self.assertEqual(names["강원도 원주의료원"], "A2200015")
+        self.assertEqual(names["속초보광병원"], "A2200046", "온재병원의 예전 이름")
+        for other in ("신태백병원", "의료법인성지의료재단제천성지병원", "의산의료재단 강릉고려병원"):
+            self.assertNotIn(other, names)
+        self.assertEqual(tool.outside_kind("재단법인아산사회복지재단서울아산병원"), "목록 밖 · 수도권 등 원거리 병원")
+        self.assertEqual(tool.outside_kind("매일진료365의원"), "목록 밖 · 의원·요양병원")
+        rules = tool.load_rules()
+        level = lambda symptom, grade: tool.level_for({"symptom": symptom, "level": grade}, rules)[2]["id"]
+        self.assertEqual(level("교통사고", "LEVEL 2"), "trauma_center")
+        self.assertEqual(level("사고부상", "LEVEL 4"), "local_institution")
+        self.assertEqual(level("질병", "LEVEL 1"), "local_center")
+        self.assertEqual(level("질병", ""), "local_center", "미기재는 중증으로 본다")
+        self.assertEqual(level("기타", "LEVEL 5"), "local_institution")
+
+
 class SymptomParse(unittest.TestCase):
     def setUp(self):
         self.app, _, self.openai = load_app(OPENAI_API_KEY="key")

@@ -12,3 +12,4 @@ data/*
 !data/recommendation_rules.json
 !data/regions.json
 !data/designations.json
+validation_out/
