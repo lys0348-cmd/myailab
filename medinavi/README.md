@@ -28,6 +28,7 @@
 | `data/designations.json` | API에 없는 지정·인증: 대한뇌졸중학회 뇌졸중센터 인증(SC/TSC), 복지부 심뇌혈관질환센터(권역/지역). 출처·확인일 포함, 직접 갱신 |
 | `data/regions.json` | 병원을 찾는 지역: 강원 전체 + 인접 시·도 14개 시·군(경기 포천·연천·의정부·남양주·구리·양평·여주·이천, 충북 충주·제천·단양, 경북 울진·영주·안동) |
 | `tools/refresh_hospitals.py` | 병원 목록(강원 + `regions.json`의 인접 시·군 지정 응급의료기관)을 API로 다시 받아 바뀐 곳(신규·삭제·유형·전화·좌표)을 보여주고 `--write`로 반영, 외상센터 여부 표시 |
+| `tools/validate_transfers.py` | 사후검증 1단계: 정보공개청구 자료(강원 2025년 구급 이송 69,343건)로 적용 범위(50곳 안 비율)와 일치도(MediNavi 추천 1~5순위·6순위 밖·의료지도 범위) 계산. 내 PC 서버로 실행, 결과는 `validation_out/`(GitHub 제외) |
 | `tools/eval_symptom.py` | AI 증상 분류를 `tests/symptom_cases.json`(50문장)으로 채점 (12월 평가 "조건 추출 정확도") |
 | `tests/` | 자동 시험: 서버 단위 시험(`test_server.py`), 화면 시나리오 시험(`js/frontend.test.js`), 시험용 가짜 모듈(`stubs/`) |
 | `tools/fetch_departments.py` | 기관 ID로 국립중앙의료원 기본정보를 조회해 등록 진료과목을 `hospitals.json`에 합치는 스크립트 |
@@ -85,6 +86,8 @@ node tests/js/frontend.test.js
 **정기 점검 (한 달에 한 번 권장)**
 1. `python tools/refresh_hospitals.py`로 병원 목록 변경 확인 → 필요하면 `--write`로 반영 → 새 기관이 있으면 `python tools/fetch_departments.py --write`
 2. 바뀐 `data/hospitals.json`을 PR로 올립니다.
+
+**사후검증 1단계**: 원본 자료는 PC에만 두고(저장소에 넣지 않음), 한 창에서 `uvicorn app:app`, 다른 창에서 `python tools/validate_transfers.py --data "자료.xlsx"`. 처음 한 번은 주소 검색·길찾기 때문에 약 1시간, 이후는 중간 결과를 다시 써서 몇 초. 기록은 지우지 않고 적용 범위와 일치도를 나눠 보여주며, 증상 5분류로 기관 등급·거리 기준만 본다(분류별 세부 조건은 자료가 더 생기면 2단계).
 
 **AI 증상 분류 채점**: `python tools/eval_symptom.py` (배포 사이트 기준, 약 6분). 분류마다 정확도와 틀린 문장을 보여주고 결과를 `data/`에 저장합니다.
 
