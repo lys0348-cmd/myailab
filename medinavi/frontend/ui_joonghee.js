@@ -416,6 +416,11 @@
     ".rcard .chev{display:none}" +
     // 2026-12-02: 상세 보기 맨 위의 '조회 기관 50곳 · 지도에 검색 결과 5곳 표시', '출발지: … 내 위치를 누르면…' 안내는 숨긴다 (내용은 계속 갱신됨)
     "#more > #status,#more > #my-location-status{display:none}" +
+    // 2026-12-02: 상세 보기 아래 추천 영역의 '표준지침(2023) 기준 · 강원 지침 확인 전' 꼬리표와
+    // '흉통 · … · 조건 일치 5곳 … 제외' 요약 줄은 숨긴다 (내용은 계속 갱신되어 화면 동작에 쓰임)
+    "#recommend-area > .rules-badge,#recommend-area > #recommend-status{display:none}" +
+    // '환자 상태가 바뀌었나요? → 바꿔서 다시 찾기' 칸도 숨긴다 (미로틱킴 결정 2026-12-02. 바뀐 조건은 홈에서 다시 검색)
+    "#refine-form{display:none!important}" +
     // 카드 아래 끝 ~ 병원 상세정보 상자 사이를 0.5cm(약 19px)로 맞춘다
     "#more > #hospital-detail{margin-top:9px}" +
     // 2026-12-02: 상세의 '출발지 기준 · 이동거리 · 예상 n분' 줄은 카드에 같은 내용이 있어 검색 결과에서는 숨긴다
@@ -1198,7 +1203,45 @@
         (realtime ? '<span class="bed-line">' + bedLine(hpid, realtime) + '</span>' : '<span class="p-sub">병상 정보 미제공 (0이나 불가가 아님)</span>') +
         '</button></li>';
     }).join("");
+    // 2026-12-02: 상세 보기 아래 '추천 목록'도 위 추천 목록과 같은 모양(병상 게이지·상태 색 테두리)으로 보여 주고,
+    // 각 병원 아래에 원래 목록의 응급실 전화 버튼을 그대로 붙인다. (원래 #recommend-results는 숨기고 동작은 그대로 둔다)
+    if (source === "recommend") {
+      morePick.innerHTML = pickList.innerHTML;
+      morePick.querySelectorAll("li").forEach((item, index) => {
+        const call = window.medinaviCall?.link?.(list[index]?.hospital);
+        if (call) {
+          // 전화 링크를 둥근 알약 버튼으로: 📞 글자 대신 전화 아이콘 + '응급실 전화' + 번호 (누르면 전화 거는 동작은 그대로)
+          const number = (call.textContent.match(/[\d-]{7,}/) || [""])[0];
+          call.classList.add("more-pick-call");
+          call.innerHTML = '<span class="mpc-icon">' + icon("phone") + '</span><span class="mpc-label">응급실 전화</span>' +
+            (number ? '<span class="mpc-num">' + esc(number) + "</span>" : "");
+          item.append(call);
+        }
+      });
+    }
   }
+  // 상세 보기 안의 추천 목록 (위 renderPick이 채움). 누르면 위 목록과 똑같이 그 병원 카드로 간다.
+  const morePick = document.createElement("ol");
+  morePick.className = "pick-list more-pick";
+  morePick.setAttribute("aria-label", "추천 목록");
+  $("#recommend-results")?.after(morePick);
+  morePick.addEventListener("click", event => {
+    const button = event.target.closest("button[data-i]");
+    if (!button) return;
+    setMore(false);
+    openCard(Number(button.dataset.i), false);
+  });
+  document.head.insertAdjacentHTML("beforeend", "<style>" +
+    "#recommend-results{display:none}" +
+    ".more-pick{margin:6px 0 10px}.more-pick li{display:grid;gap:4px}" +
+    ".more-pick .more-pick-call{justify-self:start;display:inline-flex;align-items:center;gap:6px;min-height:36px;margin:0 0 4px 4px;padding:4px 14px 4px 4px;" +
+      "border:1px solid #b9dfe5;border-radius:999px;background:#eef8fa;color:var(--teal);font-size:14px;font-weight:700;text-decoration:none}" +
+    ".more-pick .more-pick-call:active{transform:scale(.97)}" +
+    ".more-pick .more-pick-call:focus-visible{outline:2px solid var(--teal);outline-offset:2px}" +
+    ".more-pick .mpc-icon{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--teal);color:#fff}" +
+    ".more-pick .mpc-icon svg{width:16px;height:16px}" +
+    ".more-pick .mpc-num{font-weight:500;color:#0f5664;font-variant-numeric:tabular-nums}" +
+    "</style>");
   function openCard(index, withDetail) {
     const card = track.children[index];
     if (!card?.dataset?.hpid) return;

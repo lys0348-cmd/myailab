@@ -2,6 +2,34 @@
 <html lang="ko">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>메디네비 | 강원 응급의료기관</title>
+<script>
+// [2026-12-02 아이패드 틀] PC(창 가로 900px 이상)에서 열면 아이패드 화면(612×982) 틀 안에 보여 준다.
+// 실제 아이패드·휴대폰(좁은 창)이나 주소에 ?full=1 이 붙으면 틀 없이 그대로 연다.
+(function () {
+  var query = new URLSearchParams(location.search);
+  if (window.top !== window.self || query.has("full") || window.innerWidth < 900) return;
+  query.set("full", "1");
+  var inner = location.pathname + "?" + query.toString() + location.hash;
+  window.stop();
+  document.documentElement.innerHTML =
+    '<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>메디네비 · 아이패드 화면(612×982)</title>' +
+    '<style>html,body{margin:0;height:100%;background:#eef1f5;font-family:system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif}' +
+    '.bar{display:flex;align-items:center;gap:12px;height:44px;padding:0 16px;font-size:14px;color:#374151}' +
+    '.bar b{color:#0b2a5b}.bar a{margin-left:auto;color:#0e6e80;font-weight:700}' +
+    '.stage{display:grid;place-items:start center;height:calc(100% - 44px);overflow:hidden}' +
+    '.device{width:612px;height:982px;transform-origin:top center;border-radius:18px;overflow:hidden;background:#fff;box-shadow:0 10px 30px #0b2a5b26}' +
+    '.device iframe{width:612px;height:982px;border:0;display:block}</style></head>' +
+    '<body><div class="bar"><b>메디네비</b><span>아이패드 화면 612×982 미리보기</span><a href="' + inner + '">틀 없이 보기</a></div>' +
+    '<div class="stage"><div class="device"><iframe title="메디네비 아이패드 화면" allow="geolocation" src="' + inner + '"></iframe></div></div></body>';
+  var device = document.querySelector(".device");
+  function fit() {
+    var scale = Math.min(1, (window.innerHeight - 44 - 16) / 982, (window.innerWidth - 32) / 612);
+    device.style.transform = "scale(" + scale + ")";
+  }
+  fit();
+  window.addEventListener("resize", fit);
+})();
+</script>
 <!-- 기본 화면 (2026-11-25부터). 팀원이 만든 새 화면(PR #33, 예전 index_joonghee.html)을 기본으로 바꿨다.
      예전 원본 화면은 index_classic.html에 백업으로 남겨 두고, 기능 스크립트와 요소 id는 두 화면이 같게 유지한다.
      화면 전환·카드는 ui_joonghee.js, 작업 건·연락 기록은 case_joonghee.js가 맡는다. 판정 로직은 공통 스크립트(symptom-recommend.js 등)에 있다. -->
@@ -772,6 +800,6 @@ details.why li { display:list-item }
 <script src="/static/symptom-recommend.js?v=17"></script>
 <!-- 추가: 작업 건·연락 기록 (이 탭에만 임시 저장) / 시안 화면 전환·카드 -->
 <script src="/static/case_joonghee.js?v=6"></script>
-<script src="/static/ui_joonghee.js?v=34"></script>
+<script src="/static/ui_joonghee.js?v=35"></script>
 <script src="https://oapi.map.naver.com/openapi/v3/maps.js?ncpKeyId=qbtbo9ux4q&amp;submodules=geocoder,panorama" onload="showMap()" onerror="mapError()"></script>
 </html>
