@@ -1,7 +1,7 @@
 // 길안내 모드 (2026-12-02): 검색한 병원까지 앱을 바꾸지 않고 이 화면 안에서 내비게이션처럼 안내한다.
 // - 경로·분기점 안내는 서버 /api/route(네이버 길찾기)를 그대로 쓴다. 검색 때 받은 경로는 서버가 5분 동안 저장해 두어 다시 부르지 않는다.
 // - 실제 위치: 기기 GPS(watchPosition)로 따라가고, 경로에서 50m 넘게 벗어나면 현재 위치에서 경로를 다시 찾는다.
-// - 시연 주행: 주소로 출발지를 정했거나 '시연 주행'을 누르면 경로를 따라 가상으로 달린다 (발표·시연용).
+// - 시연 주행: 주소로 출발지를 정했거나 '시연'을 누르면 경로를 따라 2배속으로 가상 주행한다 (발표·시연용).
 // - 화면은 실제 내비처럼 진행 방향이 위로 오게 돌리고 비스듬히 기울여 보여 준다 (네이버 지도 GL: tilt·rotation, 2026-12-02).
 //   GL을 못 쓰는 기기에서는 북쪽이 위인 평면 지도로 보이고, 구급차 표시만 진행 방향으로 돈다.
 // - 안내는 참고용이다. 운전 중 조작하지 않도록 화면에 알리고, 실제 교통 상황·통제는 반영하지 못한다.
@@ -9,7 +9,7 @@ window.medinaviNav = (() => {
   const $ = selector => document.querySelector(selector);
   const esc = value => String(value ?? "").replace(/[&<>"']/g, ch => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})[ch]);
   const SIM_SPEED = 25;        // 시연 주행 속도 (m/초, 약 시속 90km)
-  const SIM_SPEEDUP = 4;       // 시연은 4배속으로 보여 준다
+  const SIM_SPEEDUP = 2;       // 시연은 2배속으로 보여 준다 (4배속은 너무 빨라 2026-12-02 조정)
   const SIM_TICK = 100;        // 시연 화면 갱신 간격(ms) — 짧을수록 부드럽게 움직인다
   const TILT = 55;             // 지도 기울기(도). 0이면 위에서 내려다보는 평면
   const ZOOM = 17.5;
@@ -336,7 +336,7 @@ window.medinaviNav = (() => {
     nav.arrived = false;
     paintButtons();
     if (nav.sim) {
-      banner("시연 주행 중이에요 (경로를 따라 4배속으로 움직여요).");
+      banner("시연 주행 중이에요 (경로를 따라 2배속으로 움직여요).");
       nav.timer = setInterval(() => {
         const along = Math.min(nav.total, nav.along + SIM_SPEED * SIM_SPEEDUP * SIM_TICK / 1000);
         const at = pointAt(along);
