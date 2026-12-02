@@ -1,5 +1,6 @@
-// 작업 건(출동·탐색 건) 상태와 연락·수용 확인 기록. 새 화면(index_joonghee.html) 전용.
-// - 이 브라우저 탭에만 임시 저장한다 (sessionStorage). 서버·병원·상황실로 보내지 않는다.
+// 작업 건(출동·탐색 건) 상태와 연락·수용 확인 기록. 기본 화면(index.html) 전용.
+// - 이 브라우저 탭(sessionStorage)에 저장하고, 서버 저장 API(PUT /api/case/...)가 있으면 서버에도 보낸다 (2026-12-01).
+//   지금 서버(app.py)에는 이 API가 없어서 요청만 조용히 실패하고 탭 안 저장만 된다. 병원·상황실로는 보내지 않는다.
 // - 환자 증상 원문이나 개인정보는 저장하지 않는다. 기관 ID·연락 결과·시각·짧은 메모만 남긴다.
 // - 전화 앱을 연 것은 '연락 시도'일 뿐, 통화·수용 확인으로 기록하지 않는다.
 // - 기록은 지우지 않고 쌓는다. 취소하면 취소 표시만 남긴다 (번복 이력).
@@ -24,8 +25,14 @@ window.medinaviCase = (() => {
     const pad = n => String(n).padStart(2, "0");
     return {
       id: String(now.getFullYear()).slice(2) + pad(now.getMonth() + 1) + pad(now.getDate()) + "-" + pad(now.getHours()) + pad(now.getMinutes()),
-      startedAt: now.toISOString(), ktas: [], contacts: [], candidates: [], names: {},
+      startedAt: now.toISOString(), ktas: [], contacts: [], candidates: [], names: {}, token: newToken(),
     };
+  }
+  // 서버 파일 이름에 붙이는 무작위 6자 (같은 분에 시작한 다른 기기의 작업 건과 겹치지 않게)
+  function newToken() {
+    const chars = "abcdefghijklmnopqrstuvwxyz0123456789";
+    const bytes = crypto.getRandomValues(new Uint8Array(6));
+    return Array.from(bytes, byte => chars[byte % chars.length]).join("");
   }
   function load() {
     try {
@@ -34,6 +41,7 @@ window.medinaviCase = (() => {
         // 예전 형식(후보 1곳)을 후보 목록으로 옮긴다.
         if (!Array.isArray(saved.candidates)) saved.candidates = saved.candidate ? [saved.candidate] : [];
         delete saved.candidate;
+        if (!/^[a-z0-9]{6}$/.test(saved.token || "")) saved.token = newToken();
         return saved;
       }
     } catch (error) { /* 저장소를 못 쓰면 메모리에만 둔다 */ }
@@ -42,7 +50,24 @@ window.medinaviCase = (() => {
   function save() {
     try { sessionStorage.setItem(KEY, JSON.stringify(state)); } catch (error) { /* 무시 */ }
     for (const listener of listeners) listener(state);
+    scheduleUpload();
   }
+  // [2026-12-01] 작업 건 기록을 서버 JSON(data/cases/<번호>-<무작위>.json)에도 저장한다.
+  // 바뀔 때마다 보내지 않고 1.5초 동안 모아서 한 번 보낸다. 실패하면 다음 변경 때 다시 보낸다 (화면 동작은 막지 않음).
+  let uploadTimer = 0;
+  function scheduleUpload() {
+    clearTimeout(uploadTimer);
+    uploadTimer = setTimeout(upload, 1500);
+  }
+  function upload(keepalive = false) {
+    clearTimeout(uploadTimer);
+    const {token, ...record} = state;
+    return fetch("/api/case/" + encodeURIComponent(state.id + "-" + token), {
+      method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify(record), keepalive,
+    }).catch(() => { /* 오프라인 등: 다음 변경 때 다시 보낸다 */ });
+  }
+  // 탭을 닫거나 다른 앱으로 넘어갈 때 남은 변경을 바로 보낸다.
+  document.addEventListener("visibilitychange", () => { if (document.hidden && uploadTimer) upload(true); });
   const time = iso => new Date(iso).toLocaleTimeString("ko-KR", {hour: "2-digit", minute: "2-digit", hour12: false});
 
   // ---- Pre-KTAS (구급대원 평가값, 평가 시각과 함께 이력으로) --------------
