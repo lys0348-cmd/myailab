@@ -14,7 +14,6 @@
   const categorySelect = $("#confirm-category");
   const categorySelect2 = $("#confirm-category2");
   const keywordsText = $("#confirm-keywords");
-  const childBox = $("#confirm-child");
   const minutesInput = $("#rec-minutes");
   const typeSelect = $("#rec-type");
   const requiredText = $("#confirm-required");
@@ -38,9 +37,12 @@
   // 추가(표준지침): Pre-KTAS 선택 칸(기본 화면)과 분류별 체크 항목
   const ktasSelect = $("#confirm-ktas");
   const flagsBox = $("#confirm-flags");
-  // 추가: 환자 나이 직접 입력 (숫자 + 세/개월). 나이가 있으면 소아 여부는 나이로 정하고, 없으면 '소아' 체크박스를 쓴다.
-  const ageInput = $("#confirm-age");
-  const ageUnit = $("#confirm-age-unit");
+  // 환자 나이 구분 (2026-12-02): 정확한 나이 대신 지침 경계에 맞춘 4가지 중 하나를 고른다.
+  // 값은 #confirm-age-group(select)에 두고, 기본 화면은 #confirm-age-buttons의 버튼으로 같은 값을 고른다.
+  const ageGroupSelect = $("#confirm-age-group");
+  const ageButtons = $("#confirm-age-buttons");
+  // AI가 나이 구분의 근거로 삼은 문장 속 표현 (예: "70대"). 화면 표시용.
+  let agePhrase = "";
   const fallbackBox = $("#recommend-fallback");
   const explainArea = $("#explain-area");
   const explainButton = $("#explain-button");
@@ -101,53 +103,51 @@
   }
 
   // 분류에 맞는 기준 하나: when(중증도·체크 항목·소아)이 모두 맞는 첫 기준
-  function variantOf(selected, {ktas = "", flags = new Set(), isChild = false, ageMonths = null} = {}) {
+  function variantOf(selected, {ktas = "", flags = new Set(), isChild = false, ageGroup = ""} = {}) {
     const severity = selected.severity_fixed || severityOf(ktas);
     const variants = selected.variants || [{title: selected.label, level: "any", required: selected.required, required_any: selected.required_any, reference: selected.reference}];
     return variants.find(variant => {
       const when = variant.when || {};
       return (!when.severity || when.severity === severity) && (!when.flag || flags.has(when.flag)) && (!when.child || isChild)
-        && (when.age_months_lt == null || (ageMonths != null && ageMonths < when.age_months_lt));
+        && (when.age_months_lt == null || ageBelow(ageGroup, when.age_months_lt));
     }) || variants[variants.length - 1];
   }
 
   // ---- 나이 ----------------------------------------------------------------
-  // 입력한 나이를 개월 수로 (비어 있거나 잘못되면 null)
-  function ageMonthsNow() {
-    const raw = String(ageInput?.value ?? "").trim();
-    if (!raw) return null;
-    const value = Number(raw);
-    if (!Number.isFinite(value) || value < 0) return null;
-    const months = Math.floor(ageUnit?.value === "개월" ? value : value * 12);
-    return months <= 1500 ? months : null;
-  }
+  // 나이 구분: infant(생후 3개월 미만) · child(만 18세 미만) · adult(만 18세 이상) · ""(모름)
+  // 규칙표의 when.age_months_lt는 그 구분의 나이 범위가 전부 기준 개월 수보다 어릴 때만 맞는다.
+  const AGE_GROUPS = ["infant", "child", "adult"];
   const childLimit = () => rules?.age?.child_under_months || 216;
+  const ageRange = group => ({infant: [0, 3], child: [3, childLimit()], adult: [childLimit(), Infinity]})[group] || null;
+  function ageBelow(group, months) {
+    const range = ageRange(group);
+    return Boolean(range) && range[1] <= months;
+  }
+  function ageGroupNow() {
+    const value = String(ageGroupSelect?.value || "");
+    return AGE_GROUPS.includes(value) ? value : "";
+  }
+  const isChildGroup = group => group === "infant" || group === "child";
   function isChildNow() {
-    const months = ageMonthsNow();
-    return months != null ? months < childLimit() : childBox.checked;
+    return isChildGroup(ageGroupNow());
   }
-  // 나이가 있으면 '소아' 체크박스를 나이에 맞춰 자동으로 정하고 잠근다.
-  function syncChild() {
-    const months = ageMonthsNow();
-    if (months != null) childBox.checked = months < childLimit();
-    childBox.disabled = months != null;
-  }
-  function setAge(months) {
-    if (!ageInput) return;
-    if (months == null) {
-      ageInput.value = "";
-      if (ageUnit) ageUnit.value = "세";
-    } else if (months < 24 && ageUnit) {
-      ageInput.value = String(months);
-      ageUnit.value = "개월";
-    } else {
-      ageInput.value = String(Math.floor(months / 12));
-      if (ageUnit) ageUnit.value = "세";
+  function paintAgeButtons() {
+    const group = ageGroupNow();
+    for (const item of ageButtons?.children || []) {
+      const on = (item.dataset?.age || "") === group;
+      item.classList?.toggle("on", on);
+      item.setAttribute?.("aria-pressed", String(on));
     }
   }
-  function ageText(months, isChild) {
-    if (months == null) return isChild ? "나이 미상(소아)" : "나이 미상";
-    return months < 24 ? "생후 " + months + "개월" : Math.floor(months / 12) + "세" + (months < childLimit() ? "(소아)" : "");
+  function setAgeGroup(group, phrase = "") {
+    if (ageGroupSelect) ageGroupSelect.value = AGE_GROUPS.includes(group) ? group : "";
+    agePhrase = phrase || "";
+    paintAgeButtons();
+  }
+  const AGE_LABELS = {infant: "생후 3개월 미만", child: "소아(만 18세 미만)", adult: "성인(만 18세 이상)"};
+  function ageText(group, phrase = "") {
+    const label = AGE_LABELS[group] || "나이 모름";
+    return phrase ? label + " (문장: " + phrase + ")" : label;
   }
 
   function levelInfo(id) {
@@ -211,7 +211,7 @@
     flagsBox.hidden = seen.size === 0;
   }
   function dialogContext() {
-    return {ktas: currentKtas(), flags: checkedFlags(), isChild: isChildNow(), ageMonths: ageMonthsNow()};
+    return {ktas: currentKtas(), flags: checkedFlags(), isChild: isChildNow(), ageGroup: ageGroupNow()};
   }
 
   function fillTypes() {
@@ -272,8 +272,9 @@
       severityText: severityText(context.ktas),
       level: strictestLevel(variants).label,
       guides: ids.map((id, index) => ({label: category(id).label, title: variants[index].title, source: category(id).source || "", excluded: Boolean(category(id).excluded), exclusion: category(id).exclusion_reason || ""})),
-      ageMonths: context.ageMonths,
-      ageText: ageText(context.ageMonths, context.isChild),
+      ageGroup: context.ageGroup,
+      agePhrase,
+      ageText: ageText(context.ageGroup, agePhrase),
       isChild: context.isChild,
       flags: [...flagsBox?.children || []].map(label => ({id: label.children?.[0]?.dataset.flag, label: label.textContent.trim(), checked: Boolean(label.children?.[0]?.checked)})),
     };
@@ -316,10 +317,9 @@
     keywordsText.textContent = parsed?.symptom_keywords?.length
       ? "AI가 참고한 표현: " + parsed.symptom_keywords.map(word => "'" + word + "'").join(", ")
       : "AI가 참고한 표현 없음";
-    childBox.checked = parsed ? parsed.is_child === true : fallback?.is_child === true;
-    // 나이: AI가 문장에서 읽은 값(없으면 직전 조건의 나이). 새 검색에서 나이가 없으면 비운다.
-    setAge(parsed ? (parsed.age_months ?? (fallback ? fallback.age_months ?? null : null)) : fallback?.age_months ?? null);
-    syncChild();
+    // 나이 구분: AI가 문장에서 고른 값(없으면 직전 조건의 값). 새 검색에서 나이 언급이 없으면 '모름'.
+    if (parsed?.age_group) setAgeGroup(parsed.age_group, parsed.age_text || "");
+    else setAgeGroup(fallback?.age_group || "", fallback?.age_text || "");
     const minutes = parsed?.max_minutes || fallback?.max_minutes;
     if (minutes) minutesInput.value = minutes;
     if (fallback) typeSelect.value = fallback.type || "";
@@ -336,20 +336,19 @@
   }
 
   function conditionText(condition) {
-    return [labelOf(selectedIds(condition.category_id, condition.secondary_category_id)), shortSeverity(condition.ktas), ageText(condition.age_months ?? null, condition.is_child),
+    return [labelOf(selectedIds(condition.category_id, condition.secondary_category_id)), shortSeverity(condition.ktas), ageText(condition.age_group || "", condition.age_text || ""),
       condition.max_minutes + "분 이내", condition.type || "전체 유형"].join(" · ");
   }
 
   // 직전 조건과 확인창 값을 비교해 바뀐 항목을 알려준다.
   function describeChanges(before) {
-    const after = {category_id: categorySelect.value, secondary_category_id: categorySelect2.value, is_child: isChildNow(), max_minutes: Number(minutesInput.value), ktas: currentKtas(), age_months: ageMonthsNow()};
+    const after = {category_id: categorySelect.value, secondary_category_id: categorySelect2.value, is_child: isChildNow(), max_minutes: Number(minutesInput.value), ktas: currentKtas(), age_group: ageGroupNow()};
     const changes = [];
     if ((after.ktas || "") !== (before.ktas || "")) changes.push("Pre-KTAS " + (before.ktas || "미입력") + " → " + (after.ktas || "미입력"));
     const beforeLabel = labelOf(selectedIds(before.category_id, before.secondary_category_id));
     const afterLabel = labelOf(selectedIds(after.category_id, after.secondary_category_id));
     if (beforeLabel !== afterLabel) changes.push("증상 분류 " + beforeLabel + " → " + afterLabel);
-    if ((after.age_months ?? null) !== (before.age_months ?? null)) changes.push("나이 " + ageText(before.age_months ?? null, before.is_child) + " → " + ageText(after.age_months, after.is_child));
-    else if (after.is_child !== Boolean(before.is_child)) changes.push("소아 " + (before.is_child ? "예" : "아니오") + " → " + (after.is_child ? "예" : "아니오"));
+    if (after.age_group !== (before.age_group || "")) changes.push("나이 " + (AGE_LABELS[before.age_group] || "모름") + " → " + (AGE_LABELS[after.age_group] || "모름"));
     if (after.max_minutes !== before.max_minutes) changes.push("이동시간 " + before.max_minutes + "분 → " + after.max_minutes + "분");
     return changes.length ? "바뀐 항목: " + changes.join(", ") : "바뀐 항목이 없어요. 직전 조건 그대로예요. 필요하면 아래에서 직접 고쳐 주세요.";
   }
@@ -409,7 +408,7 @@
     return {"일치": "recommended", "확인 필요": "unknown", "일부 일치": "partial"}[entry.verdict];
   }
 
-  async function recommend(ids, isChild, maxMinutes, type, ktas = "", flags = [], ageMonths = null) {
+  async function recommend(ids, isChild, maxMinutes, type, ktas = "", flags = [], ageGroup = "", phrase = "") {
     document.dispatchEvent(new CustomEvent("medinavi-search", {detail: "recommend"}));
     clearArea();
     area.hidden = false;
@@ -421,7 +420,7 @@
     }
     const controller = new AbortController();
     request = controller;
-    const context = {ktas, flags: new Set(flags), isChild, ageMonths};
+    const context = {ktas, flags: new Set(flags), isChild, ageGroup};
     const variants = ids.map(id => variantOf(category(id), context));
     const level = strictestLevel(variants);
     const fixed = ids.every(id => category(id).severity_fixed);
@@ -585,7 +584,7 @@
         retry.textContent = category(id).label + "만 적용해서 다시 찾기";
         retry.onclick = () => {
           lastCondition = {...lastCondition, category_id: id, secondary_category_id: null};
-          recommend([id], isChild, maxMinutes, type, ktas, flags, ageMonths);
+          recommend([id], isChild, maxMinutes, type, ktas, flags, ageGroup, phrase);
         };
         fallbackBox.append(retry);
       }
@@ -595,7 +594,7 @@
     notice.textContent = (helicopter ? helicopter + " " : "") + (notes ? notes + " " : "") + rules.notice + " 예상 시간은 일반 자동차 기준 참고값이에요.";
     // 화면이 결과 위에 적용 기준·경고를 보여줄 수 있게 알린다.
     lastResult = {
-      level: level.label, severityText: fixed ? "" : severityText(ktas), ageText: ageText(ageMonths, isChild),
+      level: level.label, severityText: fixed ? "" : severityText(ktas), ageText: ageText(ageGroup, phrase),
       guides: ids.map((id, index) => ({label: category(id).label, title: variants[index].title, source: category(id).source || ""})),
       exclusions: ids.map(id => category(id).exclusion_reason).filter(Boolean),
       helicopter, notes: [...variants.map(variant => variant.note), ...ids.map(id => (isChild ? category(id).child_note : ""))].filter(Boolean),
@@ -606,7 +605,7 @@
     const clip = (text, length) => String(text || "").slice(0, length);
     const checkText = window.medinaviJudge.checkText;
     explainPayload = {
-      condition: clip([selectedLabel, level.label, ageText(ageMonths, isChild), maxMinutes + "분 이내", type || "전체 유형"].join(" · "), 200),
+      condition: clip([selectedLabel, level.label, ageText(ageGroup, phrase), maxMinutes + "분 이내", type || "전체 유형"].join(" · "), 200),
       hospitals: recommended.map((entry, index) => ({
         rank: index + 1,
         name: clip(entry.hospital.dutyName, 80),
@@ -673,11 +672,15 @@
   categorySelect2.addEventListener("change", describeRequired);
   // Pre-KTAS·소아 여부가 바뀌면 적용 기준(중증/경증, 소아 기준)도 다시 보여준다.
   ktasSelect?.addEventListener("change", describeRequired);
-  childBox.addEventListener("change", describeRequired);
-  const onAge = () => { syncChild(); describeRequired(); };
-  ageInput?.addEventListener("input", onAge);
-  ageInput?.addEventListener("change", onAge);
-  ageUnit?.addEventListener("change", onAge);
+  // 구급대원이 나이 구분을 직접 바꾸면 AI 근거 표현은 지운다.
+  ageGroupSelect?.addEventListener("change", () => { agePhrase = ""; paintAgeButtons(); describeRequired(); });
+  for (const item of ageButtons?.children || []) {
+    item.addEventListener("click", () => {
+      if (!ageGroupSelect) return;
+      ageGroupSelect.value = item.dataset?.age || "";
+      ageGroupSelect.dispatchEvent?.(new Event("change", {bubbles: true}));
+    });
+  }
   $("#symptom-edit").addEventListener("click", () => {
     dialog.close();
     input.focus();
@@ -692,10 +695,10 @@
     const ids = selectedIds();
     const ktas = currentKtas();
     const flags = [...checkedFlags()];
-    const ageMonths = ageMonthsNow();
-    const isChild = isChildNow();
-    lastCondition = {query: pendingQuery, category_id: ids[0], secondary_category_id: ids[1] || null, is_child: isChild, max_minutes: maxMinutes, type: typeSelect.value, ktas, flags, age_months: ageMonths};
-    recommend(ids, isChild, maxMinutes, typeSelect.value, ktas, flags, ageMonths);
+    const ageGroup = ageGroupNow();
+    const isChild = isChildGroup(ageGroup);
+    lastCondition = {query: pendingQuery, category_id: ids[0], secondary_category_id: ids[1] || null, is_child: isChild, max_minutes: maxMinutes, type: typeSelect.value, ktas, flags, age_group: ageGroup, age_text: agePhrase};
+    recommend(ids, isChild, maxMinutes, typeSelect.value, ktas, flags, ageGroup, agePhrase);
   });
 
   explainButton.addEventListener("click", async () => {
@@ -738,7 +741,7 @@
     const before = lastCondition;
     let parsed = null;
     try {
-      const previous = {query: before.query.slice(-300), category_id: before.category_id, secondary_category_id: before.secondary_category_id || null, is_child: before.is_child, max_minutes: before.max_minutes, age_months: before.age_months ?? null};
+      const previous = {query: before.query.slice(-300), category_id: before.category_id, secondary_category_id: before.secondary_category_id || null, is_child: before.is_child, max_minutes: before.max_minutes, age_group: before.age_group || null, age_text: before.age_text || null};
       const response = await fetch("/api/symptom/parse", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({query: change, previous})});
       const body = await response.json().catch(() => null);
       if (!response.ok || !body) throw new Error(typeof body?.detail === "string" ? body.detail : "서버를 준비하고 있어요.");

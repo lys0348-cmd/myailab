@@ -331,7 +331,7 @@ test("증상 추천: AI 실패 시 직접 분류, 확인 필요가 많으면 접
 
 test("조건 바꾸기: 직전 조건을 함께 보내고, 바뀐 항목을 알려주고, 다시 찾기", async () => {
   const adult = {category_id: "cardiac", symptom_keywords: ["가슴 통증"], is_child: false, max_minutes: 300};
-  const page = createPage({symptom: sent => sent.previous ? {...adult, symptom_keywords: [], is_child: true}
+  const page = createPage({symptom: sent => sent.previous ? {...adult, symptom_keywords: [], is_child: true, age_group: "child", age_text: "7살"}
     : sent.query === "다른 증상" ? {...adult, max_minutes: null} : adult});
   await start(page);
   const {els} = page;
@@ -342,19 +342,19 @@ test("조건 바꾸기: 직전 조건을 함께 보내고, 바뀐 항목을 알�
   for (const listener of els["symptom-go"].listeners.click) await listener();
   await tick();
   assert.ok(!els["refine-form"].hidden);
-  assert.strictEqual(els["refine-current"].textContent, "현재 조건: 흉통 · 심인성 의심 · Pre-KTAS 미입력(중증) · 나이 미상 · 300분 이내 · 지역응급의료기관");
+  assert.strictEqual(els["refine-current"].textContent, "현재 조건: 흉통 · 심인성 의심 · Pre-KTAS 미입력(중증) · 나이 모름 · 300분 이내 · 지역응급의료기관");
 
   els["refine-query"].value = "7살 아이예요";
   await els["refine-form"].listeners.submit[0]({preventDefault() {}});
   const sent = page.symptomRequests.at(-1);
-  assert.deepStrictEqual(sent, {query: "7살 아이예요", previous: {query: "가슴 통증", category_id: "cardiac", secondary_category_id: null, is_child: false, max_minutes: 300, age_months: null}});
+  assert.deepStrictEqual(sent, {query: "7살 아이예요", previous: {query: "가슴 통증", category_id: "cardiac", secondary_category_id: null, is_child: false, max_minutes: 300, age_group: null, age_text: null}});
   assert.ok(els["symptom-confirm"].open, "바뀐 조건은 확인창에서 다시 확인해요");
-  assert.strictEqual(els["symptom-note"].textContent, "바뀐 항목: 소아 아니오 → 예");
+  assert.strictEqual(els["symptom-note"].textContent, "바뀐 항목: 나이 모름 → 소아(만 18세 미만)");
   assert.strictEqual(els["rec-type"].value, "지역응급의료기관", "언급 안 한 유형은 그대로");
   assert.strictEqual(els["refine-query"].value, "");
   for (const listener of els["symptom-go"].listeners.click) await listener();
   await tick();
-  assert.match(els["refine-current"].textContent, /· 나이 미상\(소아\) ·/);
+  assert.match(els["refine-current"].textContent, /· 소아\(만 18세 미만\) \(문장: 7살\) ·/);
 
   // 다음 조건 바꾸기 때는 문장이 이어 붙어 전체 맥락이 간다.
   els["refine-query"].value = "30분 안으로";
@@ -385,7 +385,7 @@ test("AI 결과 설명: 화면의 판정·근거만 보내고, 버튼을 눌렀�
   await tick();
   const sent = page.explainRequests[0];
   const results = page.buttonsIn("recommend-results");
-  assert.strictEqual(sent.condition, "흉통 · 심인성 의심 · Pre-KTAS 미입력(중증) · 지역응급의료기관 이상 · 나이 미상 · 300분 이내 · 전체 유형");
+  assert.strictEqual(sent.condition, "흉통 · 심인성 의심 · Pre-KTAS 미입력(중증) · 지역응급의료기관 이상 · 나이 모름 · 300분 이내 · 전체 유형");
   assert.deepStrictEqual(sent.hospitals.map(h => h.rank), results.map((_, index) => index + 1));
   assert.ok(sent.hospitals[0].conditions.some(text => /심근경색 일치/.test(text)), sent.hospitals[0].conditions.join(" / "));
   assert.match(sent.hospitals[0].notice, /⚠ 병원 공지: \[\[재관류중재술\] 심근경색\] 심장내과 사정으로 CAG 불가능/);
@@ -439,7 +439,7 @@ test("두 분류: 모두 일치가 없으면 일부 일치 묶음과 한 분류�
   const results = page.buttonsIn("recommend-results");
   assert.ok(results.length > 0 && results.every(b => page.realtime.hospitals[b.dataset.hpid].illness[0].status === "가능"));
   assert.ok(els["recommend-partial"].hidden && els["recommend-fallback"].hidden);
-  assert.match(els["refine-current"].textContent, /현재 조건: 흉통 · 심인성 의심 · Pre-KTAS 미입력\(중증\) · 나이 미상/);
+  assert.match(els["refine-current"].textContent, /현재 조건: 흉통 · 심인성 의심 · Pre-KTAS 미입력\(중증\) · 나이 모름/);
 });
 
 test("병원 상세: 추가 확인 사항에 전화 확인, 검색 조건 확인 필요, 공지, 이동시간 한계", async () => {
@@ -581,12 +581,12 @@ async function checkFlag(page, id, on = true) {
 }
 const typeOf = (page, button) => page.hospitals.items.find(item => item.hpid === button.dataset.hpid).dutyEmclsName;
 async function searchSymptom(page, {ktas = "", flags = [], minutes = "300", child = false, age = null} = {}) {
+  // age: 나이 구분("infant" | "child" | "adult"). child: true면 "child"와 같다.
   const {els} = page;
   els["symptom-query"].value = "증상";
   await els["symptom-search"].listeners.submit[0]({preventDefault() {}});
   els["confirm-ktas"].value = ktas;
-  els["confirm-child"].checked = child;
-  if (age) await setAge(page, ...age);
+  if (age || child) await setAge(page, age || "child");
   await els["confirm-ktas"].fire("change");
   for (const flag of flags) await checkFlag(page, flag);
   els["rec-minutes"].value = minutes;
@@ -736,10 +736,9 @@ test("표준지침: 중증외상은 권역외상센터, 정보가 없으면 확�
 });
 
 
-async function setAge(page, value, unit = "세") {
-  page.els["confirm-age"].value = String(value);
-  page.els["confirm-age-unit"].value = unit;
-  await page.els["confirm-age"].fire("input");
+async function setAge(page, group) {
+  page.els["confirm-age-group"].value = group;
+  await page.els["confirm-age-group"].fire("change");
 }
 
 test("인접 시·도: 경기 등 타 시·도 병원도 후보로 넣고 표시, 직선거리로 닿을 수 없는 병원은 길찾기 안 함", async () => {
@@ -789,16 +788,14 @@ test("전화번호 정리: 범위 표기·대표번호 앞 지역번호·지역�
   assert.strictEqual(link.dataset.display, "응급실 1644-9118");
 });
 
-test("나이: AI가 읽은 나이를 채우고, 나이로 소아 여부와 나이별 기준(생후 3개월 미만 발열)을 정함", async () => {
-  const page = createPage({symptom: sent => sent.previous ? {category_id: "fever", secondary_category_id: null, symptom_keywords: [], is_child: null, max_minutes: null, age_months: null}
-    : {category_id: "fever", secondary_category_id: null, symptom_keywords: [], is_child: true, max_minutes: null, age_months: 2}});
+test("나이: AI가 고른 나이 구분을 채우고, 구분으로 소아 여부와 나이별 기준(생후 3개월 미만 발열)을 정함", async () => {
+  const page = createPage({symptom: sent => sent.previous ? {category_id: "fever", secondary_category_id: null, symptom_keywords: [], is_child: null, max_minutes: null, age_group: null, age_text: null}
+    : {category_id: "fever", secondary_category_id: null, symptom_keywords: [], is_child: true, max_minutes: null, age_group: "infant", age_text: "생후 2개월"}});
   await start(page);
   const {els, hospitals} = page;
   els["symptom-query"].value = "생후 2개월 아기가 열이 38도예요";
   await els["symptom-search"].listeners.submit[0]({preventDefault() {}});
-  assert.strictEqual(els["confirm-age"].value, "2");
-  assert.strictEqual(els["confirm-age-unit"].value, "개월");
-  assert.ok(els["confirm-child"].checked && els["confirm-child"].disabled, "나이가 있으면 소아 여부는 자동");
+  assert.strictEqual(els["confirm-age-group"].value, "infant");
   assert.deepStrictEqual(flagLabels(page), ["소아: 미숙아로 태어나는 등 과거력 있음"]);
   assert.match(els["confirm-required"].textContent, /지침: 생후 3개월 미만 발열 → 소아 진료가 가능한 지역응급의료기관 이상 \(표준지침 p\.264, 소아 p\.316\) · 모두 가능해야 일치: 소아청소년과/);
   els["rec-minutes"].value = "300";
@@ -806,31 +803,27 @@ test("나이: AI가 읽은 나이를 채우고, 나이로 소아 여부와 나�
   await tick();
   const results = page.buttonsIn("recommend-results");
   assert.ok(results.length > 0 && results.every(b => hospitals.items.find(item => item.hpid === b.dataset.hpid).departments.includes("소아청소년과")));
-  assert.match(els["refine-current"].textContent, /· 생후 2개월 ·/);
+  assert.match(els["refine-current"].textContent, /· 생후 3개월 미만 \(문장: 생후 2개월\) ·/);
   assert.match(els["recommend-notice"].textContent, /평소 다니는 병원.*선택 사항이에요/);
-  // 조건 바꾸기: 나이를 함께 보내고, 언급이 없으면 나이를 그대로 둔다.
+  // 조건 바꾸기: 나이 구분을 함께 보내고, 언급이 없으면 그대로 둔다.
   els["refine-query"].value = "30분 안으로";
   await els["refine-form"].listeners.submit[0]({preventDefault() {}});
-  assert.strictEqual(page.symptomRequests.at(-1).previous.age_months, 2);
-  assert.strictEqual(els["confirm-age"].value, "2");
-  // 5세로 바꾸면 3개월 기준은 빠지고 일반 발열 기준, 소아 표시는 그대로
-  await setAge(page, 5);
-  assert.ok(els["confirm-child"].checked);
+  assert.deepStrictEqual([page.symptomRequests.at(-1).previous.age_group, page.symptomRequests.at(-1).previous.age_text], ["infant", "생후 2개월"]);
+  assert.strictEqual(els["confirm-age-group"].value, "infant");
+  // 소아로 바꾸면 3개월 기준은 빠지고 일반 발열 기준
+  await setAge(page, "child");
   assert.match(els["confirm-required"].textContent, /지침: 중증 → 지역응급의료센터 이상/);
   // 과거력(미숙아 등) 체크 → 소아 진료 가능 기관
   await checkFlag(page, "preterm_history");
   assert.match(els["confirm-required"].textContent, /지침: 과거력\(미숙아 등\) 있는 소아 발열 → 소아 진료가 가능한/);
-  // 40세 성인: 소아 아님, 과거력 체크가 있어도 소아 기준은 쓰지 않는다.
-  await setAge(page, 40);
-  assert.ok(!els["confirm-child"].checked && els["confirm-child"].disabled);
+  // 성인: 과거력 체크가 있어도 소아 기준은 쓰지 않는다.
+  await setAge(page, "adult");
   assert.match(els["confirm-required"].textContent, /지침: 중증 → 지역응급의료센터 이상/);
-  // 나이를 지우면 체크박스로 고를 수 있다.
-  els["confirm-age"].value = "";
-  await els["confirm-age"].fire("input");
-  assert.ok(!els["confirm-child"].disabled);
+  // 모름: 일반 기준, 근거 표현은 지운다.
+  await setAge(page, "");
   for (const listener of els["symptom-go"].listeners.click) await listener();
   await tick();
-  assert.match(els["refine-current"].textContent, /· 나이 미상 ·/);
+  assert.match(els["refine-current"].textContent, /· 나이 모름 ·/);
 });
 
 
@@ -853,16 +846,16 @@ test("기본 화면(index.html): 공통 스크립트가 쓰는 요소와 스크�
 });
 
 test("화면용 요약: 적용 기준·나이·확인 항목을 구조로 알려주고 결과 뒤에 이벤트를 보냄", async () => {
-  const page = createPage({symptom: {category_id: "seizure", secondary_category_id: null, symptom_keywords: [], is_child: null, max_minutes: null, age_months: 30}});
+  const page = createPage({symptom: {category_id: "seizure", secondary_category_id: null, symptom_keywords: [], is_child: true, max_minutes: null, age_group: "child", age_text: "2살"}});
   await start(page);
   const events = [];
   page.run("document").addEventListener("medinavi-recommend-done", event => events.push(event.detail));
   const guides = [];
   page.run("document").addEventListener("medinavi-guide-change", event => guides.push(event.detail));
-  await searchSymptom(page, {flags: ["seizing"], age: [2, "세"]});
+  await searchSymptom(page, {flags: ["seizing"], age: "child"});
   const summary = JSON.parse(JSON.stringify(guides.at(-1)));   // 시험 화면(vm) 안에서 만든 값을 바깥 값으로
   assert.strictEqual(summary.level, "지역응급의료기관 이상");
-  assert.strictEqual(summary.ageText, "2세(소아)");
+  assert.strictEqual(summary.ageText, "소아(만 18세 미만)");
   assert.strictEqual(summary.severity, "severe");
   assert.deepStrictEqual(summary.guides.map(item => item.title), ["경련 중 → 가장 가까운 지역응급의료기관 이상"]);
   assert.deepStrictEqual(summary.flags.map(flag => [flag.id, flag.checked]), [["seizing", true], ["pregnant", false]]);

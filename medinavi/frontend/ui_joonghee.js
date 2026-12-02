@@ -270,10 +270,10 @@
   const category2 = $("#confirm-category2");
   const minutes = $("#rec-minutes");
   const type = $("#rec-type");
-  const child = $("#confirm-child");
-  const ageInput = $("#confirm-age");
-  const ageUnit = $("#confirm-age-unit");
-  const ageKey = () => (ageInput?.value || "") + (ageUnit?.value || "");
+  // 나이 구분 (2026-12-02): symptom-recommend.js가 #confirm-age-group 값과 버튼을 관리한다.
+  const ageGroup = $("#confirm-age-group");
+  const ageKey = () => ageGroup?.value || "";
+  const childNow = () => ageKey() === "infant" || ageKey() === "child";
   let aiValues = null;   // 시트가 열릴 때 AI가 채운 값 (사용자가 바꾸면 '직접 수정'으로 표시)
   // AI가 이동시간을 실제로 정했는지 알기 위해 증상 분류 응답에서 max_minutes만 기억한다 (원본 코드는 그대로 둠).
   let aiMinutes = null;
@@ -295,8 +295,8 @@
   function fillSummary() {
     const place = origin();
     $("#sum-origin").innerHTML = esc(place ? (place.label || "기기 현재 위치") : "위치 확인 전") + tag("user", place?.label ? "주소" : "기기");
-    const sameCategory = aiValues && aiValues.c1 === category1.value && aiValues.c2 === category2.value && aiValues.child === child.checked;
-    $("#sum-category").innerHTML = esc(categoryLabel() + (child.checked ? " · 소아" : "")) + (aiValues ? (sameCategory ? tag("ai", "AI 해석") : tag("user", "직접 수정")) : tag("user", "직접 선택"));
+    const sameCategory = aiValues && aiValues.c1 === category1.value && aiValues.c2 === category2.value;
+    $("#sum-category").innerHTML = esc(categoryLabel() + (childNow() ? " · 소아" : "")) + (aiValues ? (sameCategory ? tag("ai", "AI 해석") : tag("user", "직접 수정")) : tag("user", "직접 선택"));
     const sameMinutes = aiValues && aiValues.min === minutes.value;
     $("#sum-minutes").innerHTML = esc((minutes.value || "-") + "분 이내") + (sameMinutes ? (aiValues.minFromAi ? tag("ai", "AI 해석") : tag("user", "기본값")) : tag("user", "직접 수정"));
     const k = Case.ktasNow();
@@ -310,12 +310,12 @@
     const severity = guide && !guide.fixed ? (guide.severity === "severe" ? " → 중증 기준" : " → 경증 기준") : "";
     $("#sum-ktas").innerHTML = esc((k ? k.level + "등급 (" + ktasNames[k.level] + ")" : "미입력") + severity) + tag("user", "구급대원 입력");
     $("#sum-ktas-warn").hidden = !(k && Number(k.level) <= 2);
-    // 나이: AI가 채운 값 그대로면 'AI 해석', 바꿨으면 '직접 수정', 비어 있으면 '모르면 비워 둠'
+    // 나이: AI가 고른 구분 그대로면 'AI 해석', 바꿨으면 '직접 선택', 모름이면 '일반 기준'
     if (guide) {
       const sameAge = aiValues && aiValues.age === ageKey();
-      $("#sum-age").innerHTML = esc(guide.ageText) + (guide.ageMonths == null
-        ? tag("user", child.checked ? "소아로 보기" : "모르면 비워 둠")
-        : sameAge ? tag("ai", "AI 해석") : tag("user", "직접 입력"));
+      $("#sum-age").innerHTML = esc(guide.ageText) + (!guide.ageGroup
+        ? tag("user", "일반 기준")
+        : sameAge && aiValues.age ? tag("ai", "AI 해석") : tag("user", "직접 선택"));
       $("#sum-guide").hidden = false;
       $("#sum-guide-main").textContent = guide.guides.map(item => (guide.guides.length > 1 ? item.label + ": " : "") + item.title).join(" / ");
       // 2026-12-02 미로틱킴 요청: 쪽수(표준지침 p.○○, 경증은 p.○○)는 빼고, 두 분류일 때 안내만 남긴다.
@@ -339,7 +339,7 @@
     goButton.textContent = open ? "조건 수정 완료" : "이 조건으로 검색";
   }
   editToggle.addEventListener("click", () => setEdit(edit.hidden));
-  for (const control of [category1, category2, minutes, type, child, ageInput, ageUnit].filter(Boolean)) {
+  for (const control of [category1, category2, minutes, type, ageGroup].filter(Boolean)) {
     control.addEventListener("input", fillSummary);
     control.addEventListener("change", fillSummary);
   }
@@ -349,7 +349,7 @@
     // symptom-recommend.js가 값을 채운 직후의 상태를 'AI 해석값'으로 기억한다.
     setTimeout(() => {
       const failed = $("#symptom-note").textContent.includes("직접");
-      aiValues = failed ? null : {c1: category1.value, c2: category2.value, child: child.checked, min: minutes.value, minFromAi: aiMinutes != null && String(aiMinutes) === minutes.value, age: ageKey()};
+      aiValues = failed ? null : {c1: category1.value, c2: category2.value, min: minutes.value, minFromAi: aiMinutes != null && String(aiMinutes) === minutes.value, age: ageKey()};
       if (failed) setEdit(true);   // AI가 실패하면 직접 고르도록 입력칸을 펼친다
       fillSummary();
     });
@@ -366,7 +366,7 @@
       goButton.focus({preventScroll: true});
       return;
     }
-    searchLabel = categoryLabel() + (child.checked ? " · 소아" : "");
+    searchLabel = categoryLabel() + (childNow() ? " · 소아" : "");
     const sameCategory = aiValues && aiValues.c1 === category1.value && aiValues.c2 === category2.value;
     Case.setConditions({origin: origin()?.label || (origin() ? "기기 현재 위치" : ""), category: searchLabel, aiInterpreted: Boolean(sameCategory)});
   }, {capture: true});

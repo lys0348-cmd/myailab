@@ -93,6 +93,13 @@ dialog.sheet::backdrop { background:#0f172a80 }
 .cond-list { border:1px solid var(--line); border-radius:12px; margin:0; padding:0; list-style:none }
 .cond-list li { display:flex; align-items:center; gap:10px; padding:12px 14px; font-size:15px }
 .cond-list li + li { border-top:1px solid var(--line) }
+/* 나이 구분 버튼 (2026-12-02): 요약 줄 아래에 바로 고르게 둔다 */
+.cond-list li.age-li { flex-wrap:wrap }
+.age-seg { flex-basis:100%; display:grid; grid-template-columns:repeat(4,1fr); gap:6px; margin-top:4px }
+.age-seg button { min-height:48px; border:1.5px solid #e2e6ec; background:var(--soft); border-radius:10px; font-size:14px; font-weight:700; line-height:1.2; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:4px 2px }
+.age-seg button small { font-size:11px; font-weight:500; color:var(--muted) }
+.age-seg button[aria-pressed="true"] { background:var(--teal); border-color:var(--teal); color:white }
+.age-seg button[aria-pressed="true"] small { color:#d7f0f3 }
 .cond-list svg { color:#374151 }
 .cond-list .v { margin-left:auto; font-weight:800; text-align:right }
 .cond-list .v .tag { margin-left:4px }
@@ -138,8 +145,6 @@ dialog.sheet::backdrop { background:#0f172a80 }
 #confirm-flags label { display:flex; align-items:center; gap:10px; min-height:44px; font-size:15px; font-weight:600; border-top:1px solid var(--line) }
 #confirm-flags label:first-child { border-top:none }
 #confirm-flags input, .check-row input { width:22px; height:22px; accent-color:var(--teal); flex:none }
-.age-row { display:grid; grid-template-columns:1.6fr 1fr; gap:10px }
-.age-help { margin:-6px 0 8px !important }
 .check-row { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px }
 .check-row label { display:flex; align-items:center; gap:8px; min-height:44px; font-size:14px }
 .check-row input:disabled + * { opacity:.6 }
@@ -448,7 +453,10 @@ details.why li { display:list-item }
   <ul class="cond-list">
     <li><svg class="i"><use href="#i-pin"/></svg>출발지<span class="v" id="sum-origin">-</span></li>
     <li><svg class="i"><use href="#i-steth"/></svg>진료 조건<span class="v" id="sum-category">-</span></li>
-    <li><svg class="i"><use href="#i-people"/></svg>환자 나이<span class="v" id="sum-age">-</span></li>
+    <li class="age-li"><svg class="i"><use href="#i-people"/></svg>환자 나이<span class="v" id="sum-age">-</span>
+      <div class="age-seg" id="confirm-age-buttons" role="group" aria-label="환자 나이 구분"><button type="button" data-age="infant" aria-pressed="false">영아<small>생후 3개월 미만</small></button><button type="button" data-age="child" aria-pressed="false">소아<small>만 18세 미만</small></button><button type="button" data-age="adult" aria-pressed="false">성인<small>만 18세 이상</small></button><button type="button" data-age="" aria-pressed="true">모름<small>일반 기준</small></button></div>
+      <select id="confirm-age-group" hidden aria-hidden="true" tabindex="-1"><option value="">모름</option><option value="infant">생후 3개월 미만</option><option value="child">소아(만 18세 미만)</option><option value="adult">성인(만 18세 이상)</option></select>
+    </li>
     <li><svg class="i"><use href="#i-clip"/></svg>Pre-KTAS<span class="v" id="sum-ktas">-</span></li>
     <li><svg class="i"><use href="#i-clock"/></svg>이동시간<span class="v" id="sum-minutes">-</span></li>
     <li><svg class="i"><use href="#i-building"/></svg>기관 등급<span class="v" id="sum-type">-</span></li>
@@ -497,19 +505,6 @@ details.why li { display:list-item }
         <select id="rec-type"><option value="">전체</option></select>
       </p>
     </div>
-    <!-- 추가: 환자 나이 직접 입력 (symptom-recommend.js가 문장에 나온 나이로 채움) -->
-    <div class="age-row">
-      <p>
-        <label for="confirm-age">환자 나이</label>
-        <input id="confirm-age" type="number" min="0" max="125" step="1" inputmode="numeric" placeholder="모르면 비워 두기">
-      </p>
-      <p>
-        <label for="confirm-age-unit">단위</label>
-        <select id="confirm-age-unit"><option value="세">세</option><option value="개월">개월</option></select>
-      </p>
-    </div>
-    <p class="note age-help">생후 24개월 미만은 '개월'로 적어 주세요. 생후 3개월 미만 발열처럼 나이별 지침 기준에 쓰여요.</p>
-    <p class="check-row"><label><input type="checkbox" id="confirm-child"> 나이를 모를 때: 소아(만 18세 미만)로 보기</label><span class="note">나이를 입력하면 자동으로 정해져요</span></p>
     <p id="confirm-keywords"></p>
     <p id="confirm-required"></p>
   </div>
@@ -774,9 +769,9 @@ details.why li { display:list-item }
 <script src="/static/hospital-route-view.js?v=4"></script>
 <script src="/static/origin-search.js?v=1"></script>
 <script src="/static/realtime.js?v=7"></script>
-<script src="/static/symptom-recommend.js?v=16"></script>
+<script src="/static/symptom-recommend.js?v=17"></script>
 <!-- 추가: 작업 건·연락 기록 (이 탭에만 임시 저장) / 시안 화면 전환·카드 -->
 <script src="/static/case_joonghee.js?v=6"></script>
-<script src="/static/ui_joonghee.js?v=33"></script>
+<script src="/static/ui_joonghee.js?v=34"></script>
 <script src="https://oapi.map.naver.com/openapi/v3/maps.js?ncpKeyId=qbtbo9ux4q&amp;submodules=geocoder,panorama" onload="showMap()" onerror="mapError()"></script>
 </html>

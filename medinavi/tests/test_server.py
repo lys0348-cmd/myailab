@@ -292,33 +292,40 @@ class SymptomParse(unittest.TestCase):
         return run(self.app.app.routes["/api/symptom/parse"](FakeRequest(), self.app.SymptomRequest(query=query)))
 
     def test_valid_and_filtered(self):
-        result = self.parse({"category_id": "cardiac", "secondary_category_id": None, "symptom_keywords": ["가슴 통증", "식은땀", "심근경색"], "is_child": False, "max_minutes": 40, "age_months": None},
+        result = self.parse({"category_id": "cardiac", "secondary_category_id": None, "symptom_keywords": ["가슴 통증", "식은땀", "심근경색"], "max_minutes": 40, "age_group": "adult", "age_text": "70대"},
                             "70대 남성 가슴 통증과 식은땀, 40분 안에")
         self.assertEqual((result.category_id, result.symptom_keywords, result.is_child, result.max_minutes), ("cardiac", ["가슴 통증", "식은땀"], False, 40))
         self.assertIn("- cardiac: 흉통 · 심인성 의심", self.openai.last["instructions"])
         self.assertIn("심폐소생술 중이면 다른 증상이 있어도 cardiac_arrest 하나만", self.openai.last["instructions"])
         self.assertIn("증상이 시작된 때를 나타내는 시간은 이동시간이 아니므로 null", self.openai.last["instructions"])
 
-    def test_age_months(self):
-        # 나이가 있으면 개월 수로 돌려주고 소아 여부도 나이로 정한다. 범위를 벗어나면 버린다.
-        out = lambda age, child: {"category_id": "fever", "secondary_category_id": None, "symptom_keywords": [], "is_child": child, "max_minutes": None, "age_months": age}
-        self.assertEqual((lambda r: (r.age_months, r.is_child))(self.parse(out(2, None), "생후 2개월 아기 열")), (2, True))
-        self.assertEqual((lambda r: (r.age_months, r.is_child))(self.parse(out(840, True), "70대 고열")), (840, False))
-        self.assertEqual((lambda r: (r.age_months, r.is_child))(self.parse(out(-3, True), "아이 열")), (None, True))
+    def test_age_group(self):
+        # 나이는 지침 경계에 맞춘 구분만 쓴다. 숫자가 있는 표현은 서버가 경계를 다시 확인하고, 소아 여부는 구분으로 정한다.
+        out = lambda group, text: {"category_id": "fever", "secondary_category_id": None, "symptom_keywords": [], "max_minutes": None, "age_group": group, "age_text": text}
+        pick = lambda r: (r.age_group, r.age_text, r.is_child)
+        self.assertEqual(pick(self.parse(out("infant", "생후 2개월"), "생후 2개월 아기 열")), ("infant", "생후 2개월", True))
+        self.assertEqual(pick(self.parse(out("adult", "70대"), "70대 고열")), ("adult", "70대", False))
+        self.assertEqual(pick(self.parse(out("child", "10대"), "10대 남학생 고열")), (None, None, None), "10대는 만 18세 경계를 걸쳐 모름")
+        self.assertEqual(pick(self.parse(out("adult", "17살"), "17살 고열")), ("child", "17살", True), "숫자가 있으면 서버가 바로잡아요")
+        self.assertEqual(pick(self.parse(out("child", "5개월"), "5개월 아기 열")), ("child", "5개월", True))
+        self.assertEqual(pick(self.parse(out("child", "아이"), "아이가 열이 나요")), ("child", "아이", True))
+        self.assertEqual(pick(self.parse(out("adult", "80대"), "할머니 고열")), (None, None, None), "문장에 없는 표현은 근거로 쓰지 않아요")
         self.assertIn("나이를 추측하지 않는다", self.openai.last["instructions"])
-        previous = self.app.PreviousCondition(query="생후 2개월 아기 열", category_id="fever", is_child=True, max_minutes=60, age_months=2)
+        self.assertIn("'10대', '학생'처럼 만 18세 경계를 걸치거나", self.openai.last["instructions"])
+        self.assertNotIn("840", self.openai.last["instructions"])
+        previous = self.app.PreviousCondition(query="생후 2개월 아기 열", category_id="fever", max_minutes=60, age_group="infant", age_text="생후 2개월")
         self.openai.output = out(None, None)
         result = run(self.app.app.routes["/api/symptom/parse"](FakeRequest(), self.app.SymptomRequest(query="30분 안으로", previous=previous)))
-        self.assertEqual((result.age_months, result.is_child), (2, True), "언급 안 된 나이는 유지해요")
-        self.assertIn("직전 나이(개월): 2", self.openai.last["input"])
+        self.assertEqual(pick(result), ("infant", "생후 2개월", True), "언급 안 된 나이는 유지해요")
+        self.assertIn("직전 나이 구분: infant", self.openai.last["input"])
 
     def test_invalid_values(self):
-        result = self.parse({"category_id": "heart", "secondary_category_id": None, "symptom_keywords": [], "is_child": None, "max_minutes": 0, "age_months": None}, "어지러움")
+        result = self.parse({"category_id": "heart", "secondary_category_id": None, "symptom_keywords": [], "max_minutes": 0, "age_group": None, "age_text": None}, "어지러움")
         self.assertEqual((result.category_id, result.max_minutes), ("unclear", None))
 
     def test_refine_keeps_previous(self):
-        previous = self.app.PreviousCondition(query="교통사고로 다리를 다쳤어요", category_id="trauma", secondary_category_id=None, is_child=None, max_minutes=60)
-        self.openai.output = {"category_id": "trauma", "secondary_category_id": None, "symptom_keywords": ["교통사고", "7살", "없는말"], "is_child": True, "max_minutes": None, "age_months": None}
+        previous = self.app.PreviousCondition(query="교통사고로 다리를 다쳤어요", category_id="trauma", secondary_category_id=None, max_minutes=60)
+        self.openai.output = {"category_id": "trauma", "secondary_category_id": None, "symptom_keywords": ["교통사고", "7살", "없는말"], "max_minutes": None, "age_group": "child", "age_text": "7살"}
         result = run(self.app.app.routes["/api/symptom/parse"](FakeRequest(), self.app.SymptomRequest(query="7살 아이예요", previous=previous)))
         self.assertEqual((result.category_id, result.is_child, result.max_minutes), ("trauma", True, 60), "언급 안 된 시간은 유지해야 해요")
         self.assertEqual(result.symptom_keywords, ["교통사고", "7살"])
@@ -327,7 +334,7 @@ class SymptomParse(unittest.TestCase):
         self.assertIn("언급되지 않은 항목은 직전 조건 값을", self.openai.last["instructions"])
 
     def test_secondary_category(self):
-        out = lambda primary, secondary: {"category_id": primary, "secondary_category_id": secondary, "symptom_keywords": [], "is_child": None, "max_minutes": None, "age_months": None}
+        out = lambda primary, secondary: {"category_id": primary, "secondary_category_id": secondary, "symptom_keywords": [], "max_minutes": None, "age_group": None, "age_text": None}
         self.assertEqual(self.parse(out("trauma", "burn"), "교통사고와 화상").secondary_category_id, "burn")
         for primary, secondary in [("trauma", "trauma"), ("trauma", "unclear"), ("unclear", "burn"), ("trauma", "fire"), ("abdominal", "pediatric")]:
             self.assertIsNone(self.parse(out(primary, secondary), "문장").secondary_category_id, (primary, secondary))
@@ -336,7 +343,7 @@ class SymptomParse(unittest.TestCase):
 
     def test_secondary_tidy(self):
         # 2026-11-25 AI 채점 오답 7건: 첫 분류는 맞고 두 번째 분류를 더 붙임. AI가 어느 순서로 답해도 서버가 바로잡는다.
-        out = lambda primary, secondary: {"category_id": primary, "secondary_category_id": secondary, "symptom_keywords": [], "is_child": None, "max_minutes": None, "age_months": None}
+        out = lambda primary, secondary: {"category_id": primary, "secondary_category_id": secondary, "symptom_keywords": [], "max_minutes": None, "age_group": None, "age_text": None}
         cases = [("trauma", "consciousness", "오토바이 사고 후 의식이 흐려짐"), ("trauma", "gi_bleeding", "계단에서 굴러 머리를 다쳤고 피가 많이 남"),
                  ("seizure", "fever", "5살 아이가 39도 고열이 나고 경련을 했어요"), ("seizure", "consciousness", "3살 아이가 열경련 후 잘 깨지 않아요"),
                  ("gi_bleeding", "abdominal", "심한 복통과 함께 피를 토했어요"), ("abdominal", "fever", "오른쪽 아랫배가 너무 아프고 열이 남"),
