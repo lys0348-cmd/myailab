@@ -212,9 +212,9 @@ body.results.sheet-open .result-sheet, body.map-failed .result-sheet { max-heigh
 .nav-btn { width:44px; height:40px; border:1px solid #cfd5de; background:white; border-radius:8px; display:grid; place-items:center }
 .nav-btn svg { width:18px; height:18px }
 .expand-btn { min-height:40px; border:1px solid #cfd5de; background:white; border-radius:8px; padding:0 10px; font-size:13px; font-weight:700; color:var(--navy) }
-.track { display:flex; overflow-x:auto; scroll-snap-type:x mandatory; gap:12px; padding:0 14px; scrollbar-width:none }
+.track { display:flex; overflow-x:auto; scroll-snap-type:x mandatory; gap:0; margin-inline:14px; scrollbar-width:none }
 .track::-webkit-scrollbar { display:none }
-.rcard { flex:0 0 100%; scroll-snap-align:center }
+.rcard { flex:0 0 100%; min-width:0; box-sizing:border-box; scroll-snap-align:start }
 .rcard-top { display:flex; align-items:flex-start; gap:8px; border:none; background:none; width:100%; padding:0; text-align:left; min-height:44px }
 .rank { background:var(--teal-soft); color:var(--teal); font-weight:800; font-size:12px; padding:3px 8px; border-radius:6px; flex:none; margin-top:3px; text-align:center; line-height:1.2 }
 .rank small { display:block; font-weight:600; font-size:10px }
@@ -386,7 +386,19 @@ details.why li { display:list-item }
 .toast { position:fixed; left:50%; bottom:calc(24px + env(safe-area-inset-bottom)); transform:translateX(-50%); z-index:50; background:#111827; color:white; padding:10px 16px; border-radius:10px; font-size:14px; max-width:90vw }
 .toast[hidden] { display:none }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior:auto !important; transition:none !important } }
-</style>
+.hospital-loading { display:none; padding:2px 14px 0 }
+.result-sheet.is-loading .hospital-loading { display:block }
+.result-sheet.is-loading :is(.sheet-bar,.track) { display:none }
+.loading-cards { display:grid; gap:8px }
+.loading-hospital { box-sizing:border-box; height:104px; padding:14px; border:1px solid #e3e6ea; border-radius:12px; background:#f6f7f8; display:grid; align-content:space-between }
+.loading-hospital i { display:block; height:9px; width:57%; border-radius:5px; background:#dce0e4; animation:line-pulse 1.8s ease-in-out infinite }
+.loading-hospital i:nth-child(2) { width:43%; animation-delay:-.3s }
+.loading-hospital i:nth-child(3) { width:71%; animation-delay:-.6s }
+.loading-hospital i:nth-child(4) { width:35%; animation-delay:-.9s }
+@media (max-width:599px) { .loading-hospital { height:100px } }
+@keyframes line-pulse { 0%, 100% { background-color:#e8eaed } 50% { background-color:#cfd4da } }
+@media (max-width:1023px) { body.results .result-sheet.is-loading { height:min(400px,52dvh) } }
+@media (prefers-reduced-motion:reduce) { .loading-hospital i { animation:none } }</style>
 
 <!-- 아이콘 (선 아이콘) -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -581,9 +593,28 @@ details.why li { display:list-item }
     <p class="warnbox" id="guide-banner-warn" hidden></p>
   </div>
   <!-- ① 추천 목록 (결과 화면의 기본 보기). 항목을 누르면 ② 카드 + 상세로 바뀐다 -->
+<section class="hospital-loading" role="status" aria-label="병원별 예상 이동시간을 조회하고 있어요"><h3 class="pick-title">추천 목록 <span class="note">이동시간 조회 중</span></h3><div class="loading-cards" aria-hidden="true"><div class="loading-hospital"><i></i><i></i><i></i><i></i></div><div class="loading-hospital"><i></i><i></i><i></i><i></i></div><div class="loading-hospital"><i></i><i></i><i></i><i></i></div></div></section>
   <div class="pick" id="pick" hidden>
     <h3 class="pick-title">추천 목록 <span class="note" id="pick-note"></span></h3>
     <ol class="pick-list" id="pick-list"></ol>
+    <div id="pick-categories" hidden>
+      <!-- 추가(표준지침 2023): 조건은 맞지만 지침 등급보다 낮은 가까운 기관 -->
+      <details id="recommend-guided" class="fold" hidden>
+        <summary id="recommend-guided-summary">의료지도 필요</summary>
+        <p>지침의 기본 등급보다 낮지만 조건에 맞는 가까운 기관이에요. 표준지침은 지역 여건에 따라 의료지도를 받아 치료 가능한 가까운 기관으로 이송할 수 있다고 해요.</p>
+        <ul id="recommend-guided-list"></ul>
+      </details>
+      <details id="recommend-capacity" class="fold" hidden>
+        <summary id="recommend-capacity-summary">지금 수용 어려움</summary>
+        <p>진료 역량은 있지만 지금 응급실 병상·수술실·장비가 비어 있지 않은 기관이에요. 상황이 바뀔 수 있으니 필요하면 전화로 확인해 주세요.</p>
+        <ul id="recommend-capacity-list"></ul>
+      </details>
+      <details id="recommend-unknown" class="fold" hidden>
+        <summary id="recommend-unknown-summary">조건 확인 필요</summary>
+        <p>조건 정보가 없거나 '정보미제공'인 기관이에요. 정보가 없다고 수용 불가는 아니에요. 이동시간순이며, 병원에 직접 확인해 주세요.</p>
+        <ul id="recommend-unknown-list"></ul>
+      </details>
+    </div>
   </div>
   <div class="sheet-bar">
     <button class="nav-btn back-list" id="back-list" type="button" aria-label="추천 목록으로"><svg class="i"><use href="#i-list"/></svg></button>
@@ -635,30 +666,15 @@ details.why li { display:list-item }
         <button id="refine-button" type="submit">바꿔서 다시 찾기</button>
         <span id="refine-status" role="status"></span>
       </form>
-      <h3>추천 목록 <span class="note">(필수 조건 충족 · 이동시간순 1~5)</span></h3>
-      <ol id="recommend-results"></ol>
+      <h3 hidden>추천 목록 <span class="note">(필수 조건 충족 · 이동시간순 1~5)</span></h3>
+      <ol id="recommend-results" hidden></ol>
       <p id="recommend-fallback" hidden></p>
-      <!-- 추가(표준지침 2023): 조건은 맞지만 지침 등급보다 낮은 가까운 기관 -->
-      <details id="recommend-guided" class="fold" hidden>
-        <summary id="recommend-guided-summary">의료지도 필요</summary>
-        <p>지침의 기본 등급보다 낮지만 조건에 맞는 가까운 기관이에요. 표준지침은 지역 여건에 따라 의료지도를 받아 치료 가능한 가까운 기관으로 이송할 수 있다고 해요.</p>
-        <ul id="recommend-guided-list"></ul>
-      </details>
-      <details id="recommend-capacity" class="fold" hidden>
-        <summary id="recommend-capacity-summary">지금 수용 어려움</summary>
-        <p>진료 역량은 있지만 지금 응급실 병상·수술실·장비가 비어 있지 않은 기관이에요. 상황이 바뀔 수 있으니 필요하면 전화로 확인해 주세요.</p>
-        <ul id="recommend-capacity-list"></ul>
-      </details>
       <details id="recommend-partial" class="fold" hidden>
         <summary id="recommend-partial-summary">일부 조건만 일치</summary>
         <p>두 분류 중 한쪽 조건만 맞는 기관이에요. 빠진 조건은 병원에 직접 확인해 주세요.</p>
         <ul id="recommend-partial-list"></ul>
       </details>
-      <details id="recommend-unknown" class="fold" hidden>
-        <summary id="recommend-unknown-summary">조건 확인 필요</summary>
-        <p>조건 정보가 없거나 '정보미제공'인 기관이에요. 정보가 없다고 수용 불가는 아니에요. 이동시간순이며, 병원에 직접 확인해 주세요.</p>
-        <ul id="recommend-unknown-list"></ul>
-      </details>
+
       <p id="recommend-notice" class="realtime-note"></p>
     </div>
   </div>
@@ -802,6 +818,6 @@ details.why li { display:list-item }
 <!-- 추가: 작업 건·연락 기록 (이 탭에만 임시 저장) / 시안 화면 전환·카드 -->
 <script src="/static/case_joonghee.js?v=6"></script>
 <script src="/static/nav-mode.js?v=5"></script>
-<script src="/static/ui_joonghee.js?v=36"></script>
+<script src="/static/ui_joonghee.js?v=37"></script>
 <script src="https://oapi.map.naver.com/openapi/v3/maps.js?ncpKeyId=qbtbo9ux4q&amp;submodules=geocoder,panorama,gl" onload="showMap()" onerror="mapError()"></script>
 </html>

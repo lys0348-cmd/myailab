@@ -1,4 +1,4 @@
-// 기본 화면(index.html) 전용. 2026-12-02 UI 작업(홈·검색 조건 확인·결과 목록·지도·병원 상세 거리뷰)을 반영했다. 기존 스크립트(map.js, symptom-recommend.js 등)는 고치지 않고,
+// 기본 화면(index.html) 전용. 2026-12-02 UI 작업(홈·검색 조건 확인·결과 목록·지도·병원 상세)을 반영했다. 기존 스크립트(map.js, symptom-recommend.js 등)는 고치지 않고,
 // 그 결과를 읽어 시안 모양(홈 → 검색 조건 확인 → 검색 결과)과 구급대원 업무 흐름에 맞게 보여준다.
 // - Pre-KTAS: 구급대원이 고른 값과 평가 시각만 기록·표시한다 (순위 반영 없음, AI가 정하지 않음).
 // - 결과 카드: 공공데이터(병원 입력값)와 '이번 환자 수용 확인'(직접 연락 결과)을 나눠 보여준다.
@@ -890,7 +890,6 @@
   const TIERS = [
     {id: "guided", list: "#recommend-guided-list", label: "의료지도 필요", cls: "t-guided"},
     {id: "partial", list: "#recommend-partial-list", label: "일부 조건 일치", cls: "t-partial"},
-    {id: "unknown", list: "#recommend-unknown-list", label: "조건 확인 필요", cls: "t-unknown"},
     {id: "capacity", list: "#recommend-capacity-list", label: "지금 수용 어려움", cls: "t-busy"},
   ];
   function supplementEntries(have) {
@@ -1014,12 +1013,15 @@
 
   function renderCards(keep = false) {
     const list = entries();
+    const loading = source === "recommend" && !list.length && ["실시간 정보를 확인하고 있어요.", "병원별 예상 이동시간을 조회하고 있어요."].includes(recommendStatus.textContent);
+    $("#result-sheet").classList.toggle("is-loading", loading);
     Case.setResults(list.map(entry => ({hpid: entry.hpid, name: entry.hospital.dutyName, minutes: entry.minutes, km: entry.km})));
     if (!keep) { shown = 0; window.medinaviNearby?.setCollapsed(false); }   // 새 결과는 목록을 올린 상태로 시작
     // 지도 보기(추천 전 전체 핀)에서는 제목을 '주변 병원'으로 하고, 번호 핀이 없으므로 '핀 번호' 범례를 숨긴다.
     const headTitle = document.querySelector(".results-head h2");
     if (headTitle) headTitle.textContent = source === "map" ? "주변 병원" : "검색 결과";
     document.body.classList.toggle("map-mode", source === "map");
+    $("#pick-categories").hidden = source !== "recommend";
     renderResultsOrigin();   // '현 위치:' / '출발:' 말머리를 모드에 맞춘다
     const pickTitle = $(".pick-title")?.firstChild;
     if (pickTitle) pickTitle.textContent = source === "map" ? "가까운 병원 " : "추천 목록 ";
@@ -1056,6 +1058,13 @@
       sub.textContent = (source === "recommend" ? "필수 조건 충족 " : "조건 일치 ") + rankedCount + "곳" + (refCount ? " + 참고 " + refCount + "곳" : "") + " · 이동시간순 · " + (searchLabel && source === "recommend" ? searchLabel : "직접 검색");
       count.textContent = (shown + 1) + " / " + list.length;
       if (keep) track.scrollLeft = shown * track.clientWidth;
+    } else if (source === "recommend" && !$("#recommend-unknown").hidden) {
+      sub.textContent = "필수 조건을 모두 충족한 기관이 없어요.";
+      count.textContent = "";
+      pickList.replaceChildren();
+      pickBox.hidden = false;
+      $("#pick-note").textContent = "(조건 충족 0곳)";
+      setListMode(true);
     } else if (busy || (source === "recommend" && !recommendStatus.textContent)) {
       sub.textContent = recommendStatus.textContent || "조건에 맞는 기관을 찾고 있어요.";
       count.textContent = "";
@@ -1205,45 +1214,7 @@
         (realtime ? '<span class="bed-line">' + bedLine(hpid, realtime) + '</span>' : '<span class="p-sub">병상 정보 미제공 (0이나 불가가 아님)</span>') +
         '</button></li>';
     }).join("");
-    // 2026-12-02: 상세 보기 아래 '추천 목록'도 위 추천 목록과 같은 모양(병상 게이지·상태 색 테두리)으로 보여 주고,
-    // 각 병원 아래에 원래 목록의 응급실 전화 버튼을 그대로 붙인다. (원래 #recommend-results는 숨기고 동작은 그대로 둔다)
-    if (source === "recommend") {
-      morePick.innerHTML = pickList.innerHTML;
-      morePick.querySelectorAll("li").forEach((item, index) => {
-        const call = window.medinaviCall?.link?.(list[index]?.hospital);
-        if (call) {
-          // 전화 링크를 둥근 알약 버튼으로: 📞 글자 대신 전화 아이콘 + '응급실 전화' + 번호 (누르면 전화 거는 동작은 그대로)
-          const number = (call.textContent.match(/[\d-]{7,}/) || [""])[0];
-          call.classList.add("more-pick-call");
-          call.innerHTML = '<span class="mpc-icon">' + icon("phone") + '</span><span class="mpc-label">응급실 전화</span>' +
-            (number ? '<span class="mpc-num">' + esc(number) + "</span>" : "");
-          item.append(call);
-        }
-      });
-    }
   }
-  // 상세 보기 안의 추천 목록 (위 renderPick이 채움). 누르면 위 목록과 똑같이 그 병원 카드로 간다.
-  const morePick = document.createElement("ol");
-  morePick.className = "pick-list more-pick";
-  morePick.setAttribute("aria-label", "추천 목록");
-  $("#recommend-results")?.after(morePick);
-  morePick.addEventListener("click", event => {
-    const button = event.target.closest("button[data-i]");
-    if (!button) return;
-    setMore(false);
-    openCard(Number(button.dataset.i), false);
-  });
-  document.head.insertAdjacentHTML("beforeend", "<style>" +
-    "#recommend-results{display:none}" +
-    ".more-pick{margin:6px 0 10px}.more-pick li{display:grid;gap:4px}" +
-    ".more-pick .more-pick-call{justify-self:start;display:inline-flex;align-items:center;gap:6px;min-height:36px;margin:0 0 4px 4px;padding:4px 14px 4px 4px;" +
-      "border:1px solid #b9dfe5;border-radius:999px;background:#eef8fa;color:var(--teal);font-size:14px;font-weight:700;text-decoration:none}" +
-    ".more-pick .more-pick-call:active{transform:scale(.97)}" +
-    ".more-pick .more-pick-call:focus-visible{outline:2px solid var(--teal);outline-offset:2px}" +
-    ".more-pick .mpc-icon{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--teal);color:#fff}" +
-    ".more-pick .mpc-icon svg{width:16px;height:16px}" +
-    ".more-pick .mpc-num{font-weight:500;color:#0f5664;font-variant-numeric:tabular-nums}" +
-    "</style>");
   function openCard(index, withDetail) {
     const card = track.children[index];
     if (!card?.dataset?.hpid) return;
@@ -1270,7 +1241,7 @@
   // 카드 버튼: 경로 = 원본 목록 버튼을 눌러 지도에 경로 표시, 이름 = 상세 펼치기
   function pressOriginal(hpid, showDetail) {
     const selector = 'button[data-hpid="' + CSS.escape(hpid) + '"]';
-    const main = listOf()?.querySelector(selector) || $("#recommend-area").querySelector(selector);
+    const main = listOf()?.querySelector(selector) || $("#recommend-area").querySelector(selector) || $("#pick-categories").querySelector(selector);
     if (!main) {
       // '조건 확인 필요' 기관은 원본 목록에 버튼이 없어 상세를 바로 연다 (경로는 상세에서 조회).
       const hospital = hospitalOf(hpid);
@@ -1400,6 +1371,7 @@
   function pinAll() {
     if (source !== "recommend" || !window.hospitalRouteView || !window.naver?.maps) return;
     const list = entries();
+
     if (!list.some(entry => entry.tier)) { pinnedKey = ""; return; }
     const key = list.map(entry => entry.hpid).join(",");
     if (key === pinnedKey) return;   // 같은 결과로 다시 부르면 선택·경로가 풀리므로 한 번만
@@ -1467,102 +1439,6 @@
     setMore(true);
     setTimeout(() => detail.scrollIntoView({behavior: smooth(), block: "start"}), 50);
   }).observe(detail, {attributes: true, attributeFilter: ["hidden"]});
-
-  // ---- 병원 상세 맨 위 거리뷰 사진 (2026-12-02) ----------------------------------
-  // 네이버 지도 파노라마(거리뷰)로 병원 좌표 근처의 실제 거리 사진을 '병원 상세정보' 제목과 '기관명' 사이에 보여 준다.
-  // 남의 사진을 가져오지 않고 지도 서비스의 거리 사진만 쓴다. 가장 가까운 촬영 지점에서 병원 쪽을 바라보게 방향을 맞춘다.
-  // (index.html 지도 불러오기에 submodules=geocoder,panorama 포함 — 2026-12-02 반영)
-  const panoBox = document.createElement("div");
-  panoBox.className = "detail-pano";
-  panoBox.innerHTML = '<div class="detail-pano-view" aria-label="병원 주변 거리뷰 사진 (손가락으로 돌려 볼 수 있음)" role="img"></div>' +
-    '<p class="detail-pano-note">네이버 지도 거리뷰 · 촬영 시점에 따라 실제와 다를 수 있어요</p>';
-  $("#detail-fields")?.before(panoBox);
-  let panorama = null, panoTarget = null;
-  const bearing = (from, to) => {
-    const r = Math.PI / 180, dLon = (to.lng() - from.lng()) * r;
-    const y = Math.sin(dLon) * Math.cos(to.lat() * r);
-    const x = Math.cos(from.lat() * r) * Math.sin(to.lat() * r) - Math.sin(from.lat() * r) * Math.cos(to.lat() * r) * Math.cos(dLon);
-    return (Math.atan2(y, x) / r + 360) % 360;
-  };
-  // 병원 대표 외관 사진: frontend/hospital_photos/<기관ID>.jpg 가 있으면 그 사진을, 없으면 거리뷰를 보여 준다.
-  // (사진은 병원·촬영자에게 사용 허락을 받은 것만 넣는다 — hospital_photos/README.md 참고)
-  const photo = document.createElement("img");
-  photo.className = "detail-photo";
-  photo.alt = "";
-  photo.decoding = "async";
-  panoBox.prepend(photo);
-  let photoFor = "";
-  function showPhotoOrPano(hospital) {
-    const hpid = String(hospital?.hpid || "");
-    photoFor = hpid;
-    panoBox.classList.remove("has-photo");
-    if (!/^[A-Za-z0-9]+$/.test(hpid)) return showPano(hospital);
-    photo.onload = () => {
-      if (photoFor !== hpid) return;
-      panoBox.hidden = false;
-      panoBox.classList.add("has-photo");
-      photo.alt = (hospital.dutyName || "병원") + " 외관 사진";
-    };
-    photo.onerror = () => { if (photoFor === hpid) showPano(hospital); };
-    photo.src = "/static/hospital_photos/" + hpid + ".jpg";
-  }
-  function showPano(hospital) {
-    const lat = Number(hospital?.wgs84Lat), lon = Number(hospital?.wgs84Lon);
-    if (!window.naver?.maps?.Panorama || !Number.isFinite(lat) || !Number.isFinite(lon) || !lat || !lon) {
-      panoBox.hidden = true;
-      return;
-    }
-    panoBox.hidden = false;
-    panoBox.classList.remove("empty");
-    panoTarget = new naver.maps.LatLng(lat, lon);
-    drawPano();
-  }
-  // 상세가 접혀 있을 때(크기 0)는 그리지 않고, 보이게 되는 순간 그린다
-  const panoView = panoBox.querySelector(".detail-pano-view");
-  function drawPano() {
-    if (!panoTarget || !panoView.offsetWidth) return;
-    if (!panorama) {
-      panorama = new naver.maps.Panorama(panoView, {
-        position: panoTarget, pov: {pan: 0, tilt: 0, fov: 100},
-        aroundControl: false, zoomControl: false, flightSpot: false, logoControl: true,
-      });
-      // 촬영 지점이 정해지면 병원 쪽을 바라보게 돌린다
-      naver.maps.Event.addListener(panorama, "pano_changed", () => {
-        const at = panorama.getPosition();
-        if (at && panoTarget) panorama.setPov({pan: bearing(at, panoTarget), tilt: 5, fov: 100});
-      });
-      // 근처에 거리뷰가 없으면 안내만 남긴다
-      naver.maps.Event.addListener(panorama, "pano_status", status => {
-        panoBox.classList.toggle("empty", status !== "OK");
-      });
-    } else {
-      panorama.setPosition(panoTarget);
-    }
-  }
-  let panoWidth = 0;
-  new ResizeObserver(() => {
-    const width = panoView.offsetWidth;
-    if (width && width !== panoWidth) drawPano();
-    panoWidth = width;
-  }).observe(panoView);
-  const detailForPano = window.showHospitalDetail;
-  if (typeof detailForPano === "function") {
-    window.showHospitalDetail = function (hospital) {
-      const result = detailForPano.apply(this, arguments);
-      try { showPhotoOrPano(hospital); } catch (error) { panoBox.hidden = true; }
-      return result;
-    };
-  }
-  document.head.insertAdjacentHTML("beforeend", "<style>" +
-    ".detail-pano{margin:4px 0 12px}.detail-pano[hidden]{display:none}" +
-    ".detail-pano-view{width:100%;height:190px;border-radius:10px;overflow:hidden;background:#e5ebf1}" +
-    ".detail-pano-note{margin:4px 0 0;font-size:12px;color:var(--muted)}" +
-    ".detail-pano.empty .detail-pano-view{display:none}" +
-    ".detail-pano.empty .detail-pano-note::before{content:'이 병원 주변에는 거리뷰 사진이 없어요 · '}" +
-    ".detail-photo{display:none;width:100%;height:190px;object-fit:cover;border-radius:10px;background:#e5ebf1}" +
-    ".detail-pano.has-photo .detail-photo{display:block}" +
-    ".detail-pano.has-photo .detail-pano-view,.detail-pano.has-photo .detail-pano-note{display:none}" +
-    "</style>");
 
   renderKtas();
   updateOrigin();
