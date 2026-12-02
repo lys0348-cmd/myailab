@@ -1006,6 +1006,8 @@
       '<div class="ractions">' +
         (phone ? '<a class="btn teal" data-act="call" href="tel:' + esc(phone.number.replace(/-/g, "")) + '" aria-label="' + phone.kind + ' 전화 ' + esc(phone.number) + ' (전화 앱 열기)">' + icon("phone") + phone.kind + ' 전화</a>'
                : '<a class="btn" aria-disabled="true">' + icon("phone") + '등록 번호 없음</a>') +
+        // 2026-12-02 길안내 모드: 앱을 바꾸지 않고 이 화면에서 병원까지 안내 (nav-mode.js)
+        '<button type="button" class="btn navy" data-act="nav" aria-label="' + esc(name) + ' 길안내 시작">' + icon("nav") + '길안내</button>' +
         '<button type="button" class="btn small" data-act="more" aria-controls="more" aria-expanded="' + !more.hidden + '">' + icon("list") + moreLabel(!more.hidden) + '</button>' +
       '</div></article>';
   }
@@ -1300,6 +1302,7 @@
       return;
     }
     if (act === "more") setMore(more.hidden);
+    else if (act === "nav") window.medinaviNav?.start(hpid);
     else if (act === "call") Case.dialed(hpid, name);      // 전화 앱 열기만 기록 (통화·수용 확인 아님)
     else if (act === "record") Case.openContact(hpid, name);
     else if (act === "candidate") {

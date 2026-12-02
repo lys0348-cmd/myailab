@@ -478,6 +478,17 @@ class RouteGeocodeAndLimits(unittest.TestCase):
         self.assertNotIn("cached", other)
         self.assertEqual(len(self.httpx.calls), 2)
 
+    def test_route_guide(self):
+        # 길안내 모드: 분기점 안내(guide)에서 위치·유형·문구만 남기고, 경로 밖이나 형식이 틀린 항목은 버린다.
+        guide = [{"pointIndex": 1, "type": 3, "instructions": "'강릉대로' 방면으로 우회전", "distance": 120, "duration": 30000},
+                 {"pointIndex": 9, "type": 2, "instructions": "경로 밖"}, {"pointIndex": "x", "type": 2},
+                 {"pointIndex": 2, "type": 88, "instructions": "목적지"}]
+        self.httpx.handler = lambda url, headers, params: (200, {"code": 0, "route": {"trafast": [
+            {"summary": {"distance": 1234, "duration": 600000}, "path": [[1, 2], [1, 3], [1, 4]], "guide": guide}]}})
+        result = self.route()
+        self.assertEqual(result["guide"], [{"i": 1, "type": 3, "text": "'강릉대로' 방면으로 우회전"}, {"i": 2, "type": 88, "text": "목적지"}])
+        self.assertEqual(self.app.route_guide(None, 3), [], "guide가 없어도 경로는 그대로")
+
     def test_rate_limit_per_ip(self):
         results = [self.route(ip="9.9.9.9") for _ in range(121)]
         self.assertTrue(all(isinstance(item, dict) for item in results[:120]))
