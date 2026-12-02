@@ -249,6 +249,7 @@ body.results.sheet-open .result-sheet, body.map-failed .result-sheet { max-heigh
 .cp-retry { background:var(--wait-bg); color:var(--wait) }
 .cand-flag { display:inline-block; margin-left:6px; font-size:11px; font-weight:800; color:white; background:var(--navy); border-radius:4px; padding:1px 6px; vertical-align:middle }
 .ractions { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px }
+.ractions [data-act="more"] { grid-column:1/-1 }   /* 2026-12-02: 전화·길안내를 한 줄, 목록 보기는 아래 줄 */
 .ractions a[aria-disabled="true"] { color:var(--muted); pointer-events:none }
 .ractions [aria-pressed="true"] { background:var(--navy); color:white; border-color:var(--navy) }
 .empty-card { padding:4px 16px; font-size:15px }
@@ -800,6 +801,7 @@ details.why li { display:list-item }
 <script src="/static/symptom-recommend.js?v=17"></script>
 <!-- 추가: 작업 건·연락 기록 (이 탭에만 임시 저장) / 시안 화면 전환·카드 -->
 <script src="/static/case_joonghee.js?v=6"></script>
-<script src="/static/ui_joonghee.js?v=35"></script>
+<script src="/static/nav-mode.js?v=1"></script>
+<script src="/static/ui_joonghee.js?v=36"></script>
 <script src="https://oapi.map.naver.com/openapi/v3/maps.js?ncpKeyId=qbtbo9ux4q&amp;submodules=geocoder,panorama" onload="showMap()" onerror="mapError()"></script>
 </html>

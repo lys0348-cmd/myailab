@@ -118,6 +118,19 @@ ROUTE_CACHE_SECONDS = 300
 ROUTE_CACHE_MAX = 2000
 route_cache = OrderedDict()
 
+def route_guide(guide, path_length: int):
+    """길안내 모드용 분기점 안내 (2026-12-02). 네이버 길찾기 응답의 guide에서 필요한 값만 남긴다.
+    i = 경로 좌표 중 분기점 위치, type = 안내 유형 코드(2 좌회전, 3 우회전, 6 유턴, 88 도착지 등), text = 안내 문구."""
+    items = []
+    for item in guide if isinstance(guide, list) else []:
+        try:
+            index, kind = int(item["pointIndex"]), int(item["type"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if 0 <= index < path_length:
+            items.append({"i": index, "type": kind, "text": str(item.get("instructions") or "")[:80]})
+    return items[:300]
+
 @app.get("/api/route")
 async def get_route(request: Request, hospital_id: str, start_lat: float = Query(..., ge = -90, le = 90), start_lon: float = Query(..., ge = -180, le = 180)):
     check_rate(request, "route")
@@ -194,7 +207,8 @@ async def get_route(request: Request, hospital_id: str, start_lat: float = Query
         summary = route["summary"]
 
         result = {"hospital_id": hospital_id, "hospital_name": hospital.get("dutyName"), "distance_m": summary["distance"], "duration_ms": summary["duration"],
-                  "path": route["path"], "route_options": "trafast", "source": "NAVER Maps Direction 5", "queried_at": datetime.now(timezone.utc).isoformat(),}
+                  "path": route["path"], "guide": route_guide(route.get("guide"), len(route["path"])),
+                  "route_options": "trafast", "source": "NAVER Maps Direction 5", "queried_at": datetime.now(timezone.utc).isoformat(),}
 
     except (KeyError, IndexError, TypeError):
         raise HTTPException(status_code = 502, detail = "길찾기 결과에 필요한 정보가 없습니다.") from None
