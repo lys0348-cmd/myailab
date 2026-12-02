@@ -3,7 +3,8 @@
 // - 실제 위치: 기기 GPS(watchPosition)로 따라가고, 경로에서 50m 넘게 벗어나면 현재 위치에서 경로를 다시 찾는다.
 // - 시연 주행: 주소로 출발지를 정했거나 '시연'을 누르면 경로를 따라 2배속으로 가상 주행한다 (발표·시연용).
 // - 화면은 실제 내비처럼 진행 방향이 위로 오게 돌리고 비스듬히 기울여 보여 준다 (네이버 지도 GL: tilt·rotation, 2026-12-02).
-//   GL을 못 쓰는 기기에서는 북쪽이 위인 평면 지도로 보이고, 구급차 표시만 진행 방향으로 돈다.
+//   GL을 못 쓰는 기기(그래픽 가속이 꺼진 PC 등)에서는 네이버 지도가 평면 지도로 그리므로, 지도 칸 자체를 CSS로 기울이고 돌려
+//   같은 내비 화면처럼 보이게 한다 (2026-12-03, PC에서 지도가 평면·구급차 방향 고정으로 보이던 문제).
 // - 안내는 참고용이다. 운전 중 조작하지 않도록 화면에 알리고, 실제 교통 상황·통제는 반영하지 못한다.
 window.medinaviNav = (() => {
   const $ = selector => document.querySelector(selector);
@@ -13,6 +14,7 @@ window.medinaviNav = (() => {
   const SIM_TICK = 100;        // 시연 화면 갱신 간격(ms) — 짧을수록 부드럽게 움직인다
   const TILT = 55;             // 지도 기울기(도). 0이면 위에서 내려다보는 평면
   const ZOOM = 17.5;
+  const FLAT_TILT = 48;        // 평면 지도(GL 없음)를 CSS로 기울이는 각도(도)
   const OFF_ROUTE_M = 50;      // 경로에서 이만큼 벗어나면 이탈로 본다
   const ARRIVE_M = 30;         // 목적지까지 이 안쪽이면 도착
   let nav = null;              // 진행 중인 안내 상태
@@ -97,6 +99,9 @@ window.medinaviNav = (() => {
       // 지도 칸을 아래로 50% 더 길게 두어, 지도 가운데(구급차 위치)가 화면 아래쪽 3/4 지점에 오게 한다 (실제 내비처럼 앞쪽을 넓게).
       // 구급차를 화면 아래로 약 1cm(38px) 더 내리려고 지도 칸을 그만큼(×2) 더 길게 둔다 (2026-12-02 요청).
       "#nav-map-inner{position:absolute;left:0;top:0;width:100%;height:calc(150% + 76px)}" +
+      // 평면 지도 대체 화면: 지도 칸을 크게 만들어 구급차 지점(화면 아래 3/4)에 중심을 두고, 원근을 주어 기울이고 돌린다.
+      "#nav-map.flat3d{perspective:820px;perspective-origin:50% 40%;background:linear-gradient(#dfe6ee,#e8ecef 40%)}" +
+      "#nav-map.flat3d #nav-map-inner{left:50%;top:calc(75% + 38px);width:var(--nav-s,2400px);height:var(--nav-s,2400px);transform-origin:50% 50%;transition:transform .2s linear}" +
       "#nav-follow{position:absolute;right:12px;bottom:64px;z-index:5;border:0;border-radius:22px;padding:10px 14px;background:#0e6e80;color:#fff;font-weight:700;box-shadow:0 2px 8px #0004}" +
       "#nav-banner{position:absolute;left:12px;right:12px;bottom:12px;margin:0;z-index:5;padding:10px 12px;border-radius:10px;background:#fff7e6;color:#8a4b00;font-size:14px;font-weight:700;box-shadow:0 2px 8px #0002}" +
       "#nav-sheet{background:#fff;padding:12px 16px;padding-bottom:max(12px,env(safe-area-inset-bottom));box-shadow:0 -2px 10px #0002}" +
@@ -134,6 +139,7 @@ window.medinaviNav = (() => {
       nav.follow = true;
       $("#nav-follow").hidden = true;
       if (nav.gl) { nav.map.setTilt(TILT); nav.map.setZoom(ZOOM); }
+      else nav.map.setZoom(ZOOM);
       if (nav.last) nav.map.setCenter(nav.last.latlng);
     });
   }
@@ -236,16 +242,25 @@ window.medinaviNav = (() => {
       nav.me = new naver.maps.Marker({map: nav.map, position: latlng, zIndex: 400,
         icon: {content: AMBULANCE, anchor: new naver.maps.Point(22, 36)}});
     } else nav.me.setPosition(latlng);
-    // GL 지도면 지도를 진행 방향으로 돌려 구급차는 늘 위를 향하고, 평면 지도면 구급차만 돌린다.
-    const turnable = nav.gl && nav.follow;
-    if (turnable) {
-      nav.map.setRotation(heading);
-      // 지도를 처음 만들 때 준 기울기가 적용되지 않는 경우가 있어, 따라가는 동안에는 기울기를 계속 맞춘다.
-      if (Math.abs((nav.map.getTilt?.() || 0) - TILT) > 1) nav.map.setTilt(TILT);
+    // 지도를 진행 방향으로 돌려 구급차는 늘 위를 향하게 한다.
+    // GL 지도면 네이버 지도가 직접 돌리고 기울이고, 평면 지도면 지도 칸을 CSS로 돌리고 기울인다.
+    setMode(glOn(nav.map));
+    if (nav.follow) {
+      if (nav.gl) {
+        nav.map.setRotation(heading);
+        // 지도를 처음 만들 때 준 기울기가 적용되지 않는 경우가 있어, 따라가는 동안에는 기울기를 계속 맞춘다.
+        if (Math.abs((nav.map.getTilt?.() || 0) - TILT) > 1) nav.map.setTilt(TILT);
+      } else {
+        // 359°→1°처럼 넘어갈 때 한 바퀴 돌지 않도록 각도를 이어서 센다.
+        nav.turn += ((heading - nav.turn) % 360 + 540) % 360 - 180;
+        $("#nav-map-inner").style.transform = "translate(-50%,-50%) rotateX(" + FLAT_TILT + "deg) rotateZ(" + (-nav.turn).toFixed(2) + "deg)";
+      }
     }
     const car = nav.me.getElement?.()?.querySelector?.(".nav-me") || document.querySelector("#nav-map .nav-me");
-    const mapTurn = nav.gl ? (nav.map.getRotation?.() || 0) : 0;
-    if (car) car.style.transform = "rotate(" + ((heading - mapTurn + 360) % 360) + "deg)";
+    const mapTurn = nav.gl ? (nav.map.getRotation?.() || 0) : nav.turn;
+    // 평면 대체 화면에서는 구급차도 함께 눕혀지므로 세로로 늘려 원래 모양에 가깝게 보이게 한다.
+    const stand = nav.gl ? "" : " scaleY(" + (1 / Math.cos(FLAT_TILT * Math.PI / 180)).toFixed(2) + ")";
+    if (car) car.style.transform = "rotate(" + (((heading - mapTurn) % 360 + 360) % 360) + "deg)" + stand;
     if (nav.follow) nav.map.setCenter(latlng);
     paint();
   }
@@ -357,6 +372,33 @@ window.medinaviNav = (() => {
       {enableHighAccuracy: true, maximumAge: 1000, timeout: 15000});
   }
 
+  // ---- GL / 평면 지도 --------------------------------------------------------
+  // 네이버 지도는 gl:true를 줘도 기기가 WebGL을 못 쓰면 평면(타일) 지도로 그린다. 이때도 setRotation·setTilt 함수는
+  // 남아 있어 함수 유무로는 알 수 없으므로, 실제 그리는 방식(renderMode 2 = GL)을 확인한다.
+  function glOn(map) {
+    if (typeof map.setRotation !== "function" || typeof map.setTilt !== "function") return false;
+    const mode = map.get?.("renderMode");
+    if (mode === 1 || mode === 2) return mode === 2;
+    return typeof map._isGLModeActive === "function" ? Boolean(map._isGLModeActive()) : true;
+  }
+  function setMode(gl) {
+    if (!nav || nav.gl === gl) return;
+    nav.gl = gl;
+    const area = $("#nav-map");
+    const inner = $("#nav-map-inner");
+    area.classList.toggle("flat3d", !gl);
+    if (gl) inner.style.transform = "";
+    else {
+      // 기울여도 화면 위쪽까지 지도가 차도록 지도 칸을 화면보다 넉넉히 크게 둔다.
+      const size = Math.round(Math.max(area.clientWidth, area.clientHeight, 600) * 2.6);
+      inner.style.setProperty("--nav-s", size + "px");
+      nav.turn = nav.heading ?? 0;
+      inner.style.transform = "translate(-50%,-50%) rotateX(" + FLAT_TILT + "deg) rotateZ(" + (-nav.turn).toFixed(2) + "deg)";
+    }
+    nav.map.setSize?.(new naver.maps.Size(inner.offsetWidth, inner.offsetHeight));
+    if (nav.last) nav.map.setCenter(nav.last.latlng);
+  }
+
   // ---- 시작·종료 -------------------------------------------------------------
   async function start(hpid) {
     const hospital = window.medinaviData?.items?.find(item => item.hpid === hpid);
@@ -377,8 +419,8 @@ window.medinaviNav = (() => {
     // GL(벡터) 지도로 기울이고 돌린다. 기기가 GL을 못 쓰면 네이버 지도가 평면 지도로 대신 그린다.
     const map = new naver.maps.Map($("#nav-map-inner"), {gl: true, tilt: TILT, rotation: 0, center: new naver.maps.LatLng(origin.latitude, origin.longitude),
                                                           zoom: ZOOM, scaleControl: false, mapDataControl: false, zoomControl: false});
-    const gl = typeof map.setRotation === "function" && typeof map.setTilt === "function";
-    nav = {hospital, map, gl, voice: true, follow: true, sim: false};
+    nav = {hospital, map, gl: null, turn: 0, voice: true, follow: true, sim: false};
+    setMode(glOn(map));
     naver.maps.Event.addListener(map, "dragstart", () => { if (!nav) return; nav.follow = false; $("#nav-follow").hidden = false; });
     paintButtons();
     try {
@@ -409,6 +451,8 @@ window.medinaviNav = (() => {
     $("#nav-follow").hidden = true;
     $("#nav-center").hidden = true;
     $("#nav-map-inner").replaceChildren();
+    $("#nav-map-inner").style.transform = "";
+    $("#nav-map").classList.remove("flat3d");
     document.body.style.overflow = "";
     document.dispatchEvent(new CustomEvent("medinavi-nav", {detail: {hpid, state: "stop"}}));
   }
