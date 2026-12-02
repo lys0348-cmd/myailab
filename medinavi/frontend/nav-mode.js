@@ -392,7 +392,7 @@ window.medinaviNav = (() => {
     if (gl) inner.style.transform = "";
     else {
       // 기울여도 화면 위쪽까지 지도가 차도록 지도 칸을 화면보다 넉넉히 크게 둔다.
-      const size = Math.round(Math.max(area.clientWidth, area.clientHeight, 600) * 2.6);
+      const size = Math.round(Math.max(area.clientWidth, area.clientHeight, 600) * 3);
       inner.style.setProperty("--nav-s", size + "px");
       nav.turn = nav.heading ?? 0;
       inner.style.transform = "translate(-50%,-50%) rotateX(" + FLAT_TILT + "deg) rotateZ(" + (-nav.turn).toFixed(2) + "deg)";
