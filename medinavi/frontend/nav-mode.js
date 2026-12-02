@@ -257,7 +257,9 @@ window.medinaviNav = (() => {
       }
     }
     const car = nav.me.getElement?.()?.querySelector?.(".nav-me") || document.querySelector("#nav-map .nav-me");
-    const mapTurn = nav.gl ? (nav.map.getRotation?.() || 0) : nav.turn;
+    // GL 지도는 표시를 지도와 따로 그리므로 지도 회전만큼 빼 주고, 평면 대체 화면은 구급차가 지도 칸 안에서 함께 돌므로
+    // 지도 기준(북쪽 0°) 방향 그대로 돌려 두면 화면에서는 위를 향한다.
+    const mapTurn = nav.gl ? (nav.map.getRotation?.() || 0) : 0;
     // 평면 대체 화면에서는 구급차도 함께 눕혀지므로 세로로 늘려 원래 모양에 가깝게 보이게 한다.
     const stand = nav.gl ? "" : " scaleY(" + (1 / Math.cos(FLAT_TILT * Math.PI / 180)).toFixed(2) + ")";
     if (car) car.style.transform = "rotate(" + (((heading - mapTurn) % 360 + 360) % 360) + "deg)" + stand;
