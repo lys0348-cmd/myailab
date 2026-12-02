@@ -4,7 +4,9 @@
 """
 
 import asyncio
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import sys
@@ -411,6 +413,42 @@ class Explain(unittest.TestCase):
         with self.assertRaises(self.app.HTTPException) as context:
             self.explain("99곳", [(1, "1234분")])
         self.assertEqual(context.exception.status_code, 502)
+
+    def test_limits_and_retry(self):
+        # 출력 상한·대기 시간을 넉넉히 두고, 시간 초과·연결 오류는 한 번만 다시 시도한다 (2026-12-02 가끔 실패).
+        self.openai.errors[:] = [self.openai.APITimeoutError("느림")]
+        log = io.StringIO()
+        with contextlib.redirect_stdout(log):
+            result = self.explain("조건을 모두 충족한 2곳을 이동시간 순으로 보여줘요.", [(2, "37분 거리예요.")])
+        self.assertEqual([reason.rank for reason in result.reasons], [2])
+        self.assertEqual(self.openai.calls, [1200, 1200], "두 번째 시도에서 성공")
+        self.assertEqual((self.openai.last["timeout"], self.openai.last["max_retries"]), (30.0, 0))
+        self.assertIn("120자 안으로", self.openai.last["instructions"])
+        self.assertIn("[AI 설명 실패] APITimeoutError · 시도 1/2 · 병원 2곳", log.getvalue())
+        self.assertNotIn("가병원", log.getvalue(), "입력 내용은 로그에 남기지 않아요")
+
+    def test_failures_are_logged(self):
+        def fail(errors=(), output=None):
+            self.openai.errors[:] = list(errors)
+            self.openai.calls.clear()
+            self.openai.output = output
+            log = io.StringIO()
+            with contextlib.redirect_stdout(log), self.assertRaises(self.app.HTTPException) as context:
+                run(self.app.app.routes["/api/explain"](FakeRequest(), self.body))
+            self.assertEqual(context.exception.status_code, 502)
+            return log.getvalue()
+        # 연결 오류가 두 번이면 실패, 시도 횟수를 남긴다.
+        text = fail([self.openai.APIConnectionError("끊김"), self.openai.APIConnectionError("끊김")])
+        self.assertIn("APIConnectionError · 시도 2/2", text)
+        self.assertEqual(len(self.openai.calls), 2)
+        # 다른 오류는 다시 시도하지 않는다.
+        text = fail([self.openai.OpenAIError("형식")])
+        self.assertIn("[AI 설명 실패] OpenAIError · 병원 2곳", text)
+        self.assertEqual(len(self.openai.calls), 1)
+        # 답이 잘리면 이유와 토큰 수를 남긴다.
+        text = fail(output=None)
+        self.assertIn("상태 incomplete · 이유 max_output_tokens · 출력 토큰 1200/1200", text)
+        self.assertNotIn("야간 소아 진료 불가", text)
 
     def test_no_key(self):
         app, _, _ = load_app()
