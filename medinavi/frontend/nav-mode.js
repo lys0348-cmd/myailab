@@ -72,7 +72,9 @@ window.medinaviNav = (() => {
       "#nav-turn .nav-ico{width:56px;height:56px;flex:none;fill:none;stroke:#fff;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}" +
       "#nav-dist{font-size:30px;font-weight:800;line-height:1.1}#nav-text{font-size:15px;opacity:.9;margin-top:2px}" +
       "#nav-then{margin-left:auto;font-size:12px;opacity:.75;text-align:right}" +
-      "#nav-map{flex:1;position:relative;background:#e8ecef}#nav-map-inner{position:absolute;inset:0}" +
+      "#nav-map{flex:1;min-height:0;position:relative;background:#e8ecef}" +
+      // 네이버 지도가 지도 칸에 position:relative를 덧씌워 inset만으로는 높이가 0이 된다 → 너비·높이를 직접 준다 (2026-12-02)
+      "#nav-map-inner{position:absolute;inset:0;width:100%;height:100%}" +
       "#nav-follow{position:absolute;right:12px;bottom:12px;z-index:5;border:0;border-radius:22px;padding:10px 14px;background:#0e6e80;color:#fff;font-weight:700;box-shadow:0 2px 8px #0004}" +
       "#nav-banner{position:absolute;left:12px;right:12px;top:12px;z-index:5;padding:10px 12px;border-radius:10px;background:#fff7e6;color:#8a4b00;font-size:14px;font-weight:700;box-shadow:0 2px 8px #0002}" +
       "#nav-sheet{background:#fff;padding:12px 16px;padding-bottom:max(12px,env(safe-area-inset-bottom));box-shadow:0 -2px 10px #0002}" +
