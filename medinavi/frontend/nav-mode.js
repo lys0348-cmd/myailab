@@ -2,12 +2,17 @@
 // - 경로·분기점 안내는 서버 /api/route(네이버 길찾기)를 그대로 쓴다. 검색 때 받은 경로는 서버가 5분 동안 저장해 두어 다시 부르지 않는다.
 // - 실제 위치: 기기 GPS(watchPosition)로 따라가고, 경로에서 50m 넘게 벗어나면 현재 위치에서 경로를 다시 찾는다.
 // - 시연 주행: 주소로 출발지를 정했거나 '시연 주행'을 누르면 경로를 따라 가상으로 달린다 (발표·시연용).
+// - 화면은 실제 내비처럼 진행 방향이 위로 오게 돌리고 비스듬히 기울여 보여 준다 (네이버 지도 GL: tilt·rotation, 2026-12-02).
+//   GL을 못 쓰는 기기에서는 북쪽이 위인 평면 지도로 보이고, 구급차 표시만 진행 방향으로 돈다.
 // - 안내는 참고용이다. 운전 중 조작하지 않도록 화면에 알리고, 실제 교통 상황·통제는 반영하지 못한다.
 window.medinaviNav = (() => {
   const $ = selector => document.querySelector(selector);
   const esc = value => String(value ?? "").replace(/[&<>"']/g, ch => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})[ch]);
   const SIM_SPEED = 25;        // 시연 주행 속도 (m/초, 약 시속 90km)
   const SIM_SPEEDUP = 4;       // 시연은 4배속으로 보여 준다
+  const SIM_TICK = 100;        // 시연 화면 갱신 간격(ms) — 짧을수록 부드럽게 움직인다
+  const TILT = 55;             // 지도 기울기(도). 0이면 위에서 내려다보는 평면
+  const ZOOM = 17.5;
   const OFF_ROUTE_M = 50;      // 경로에서 이만큼 벗어나면 이탈로 본다
   const ARRIVE_M = 30;         // 목적지까지 이 안쪽이면 도착
   let nav = null;              // 진행 중인 안내 상태
@@ -60,6 +65,13 @@ window.medinaviNav = (() => {
     if (angle === "u") return '<svg viewBox="0 0 24 24" class="nav-ico"><path d="M8 20V9a4 4 0 0 1 8 0v6"/><path d="m12 12 4 4 4-4"/></svg>';
     return '<svg viewBox="0 0 24 24" class="nav-ico" style="transform:rotate(' + angle + 'deg)"><path d="M12 21V4"/><path d="m5 11 7-7 7 7"/></svg>';
   }
+  // 내 위치 = 위에서 본 구급차 (앞이 위쪽). 앞유리·경광등(빨강·파랑)·지붕 십자·옆 띠.
+  const AMBULANCE = '<svg class="nav-me" viewBox="0 0 44 72" aria-label="구급차">' +
+    '<rect x="6" y="4" width="32" height="64" rx="8" fill="#fff" stroke="#9aa3ab" stroke-width="1.5"/>' +
+    '<path d="M9 16q13-9 26 0v4H9z" fill="#1e3a5f"/>' +
+    '<rect x="10" y="23" width="12" height="5" rx="2" fill="#e02424"/><rect x="22" y="23" width="12" height="5" rx="2" fill="#1f6fd1"/>' +
+    '<path d="M19 36h6v6h6v6h-6v6h-6v-6h-6v-6h6z" fill="#e02424"/>' +
+    '<rect x="6" y="60" width="32" height="3" fill="#ff8c1a"/><rect x="9" y="64" width="26" height="2" rx="1" fill="#c9ced6"/></svg>';
   const distText = m => (m >= 1000 ? (m / 1000).toFixed(m >= 10000 ? 0 : 1) + "km" : Math.max(0, Math.round(m / 10) * 10) + "m");
 
   // ---- 화면 ----------------------------------------------------------------
@@ -68,25 +80,37 @@ window.medinaviNav = (() => {
     document.head.insertAdjacentHTML("beforeend", "<style>" +
       "#nav-mode{position:fixed;inset:0;z-index:9000;display:flex;flex-direction:column;background:#0b2a5b;font-family:inherit}" +
       "#nav-mode[hidden]{display:none}" +
-      "#nav-turn{display:flex;align-items:center;gap:14px;padding:14px 16px calc(14px);padding-top:max(14px,env(safe-area-inset-top));color:#fff;background:#0b2a5b}" +
-      "#nav-turn .nav-ico{width:56px;height:56px;flex:none;fill:none;stroke:#fff;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}" +
-      "#nav-dist{font-size:30px;font-weight:800;line-height:1.1}#nav-text{font-size:15px;opacity:.9;margin-top:2px}" +
-      "#nav-then{margin-left:auto;font-size:12px;opacity:.75;text-align:right}" +
-      "#nav-map{flex:1;min-height:0;position:relative;background:#e8ecef}" +
+      // 안내 표시: 지도 왼쪽 위에 떠 있는 카드 (2026-12-02 요청)
+      "#nav-turn{position:absolute;left:12px;top:max(12px,env(safe-area-inset-top));z-index:6;max-width:min(70%,330px);display:flex;align-items:center;gap:12px;" +
+        "padding:12px 14px;border-radius:14px;color:#fff;background:#0b2a5bf2;box-shadow:0 4px 14px #0005}" +
+      "#nav-turn .nav-ico{width:48px;height:48px;flex:none;fill:none;stroke:#fff;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}" +
+      "#nav-dist{font-size:26px;font-weight:800;line-height:1.1}#nav-text{font-size:14px;opacity:.92;margin-top:2px;line-height:1.35}" +
+      "#nav-then{font-size:12px;opacity:.75;margin-top:4px}#nav-then:empty{display:none}" +
+      // 좌·우회전이 300m 안이면 화면 가운데에 남은 거리를 깜빡이며 크게 보여 준다
+      "#nav-center{position:absolute;left:50%;top:38%;z-index:6;transform:translate(-50%,-50%);display:flex;align-items:center;gap:10px;" +
+        "padding:12px 20px;border-radius:18px;background:#0b2a5bdd;color:#fff;box-shadow:0 6px 20px #0006;animation:nav-blink 1s ease-in-out infinite;pointer-events:none}" +
+      "#nav-center[hidden]{display:none}#nav-center .nav-ico{width:44px;height:44px;fill:none;stroke:#fff;stroke-width:2.8;stroke-linecap:round;stroke-linejoin:round}" +
+      "#nav-center b{font-size:40px;font-weight:800;line-height:1}" +
+      "@keyframes nav-blink{0%,100%{opacity:1}50%{opacity:.25}}" +
+      "#nav-map{flex:1;min-height:0;position:relative;overflow:hidden;background:#e8ecef}" +
       // 네이버 지도가 지도 칸에 position:relative를 덧씌워 inset만으로는 높이가 0이 된다 → 너비·높이를 직접 준다 (2026-12-02)
-      "#nav-map-inner{position:absolute;inset:0;width:100%;height:100%}" +
-      "#nav-follow{position:absolute;right:12px;bottom:12px;z-index:5;border:0;border-radius:22px;padding:10px 14px;background:#0e6e80;color:#fff;font-weight:700;box-shadow:0 2px 8px #0004}" +
-      "#nav-banner{position:absolute;left:12px;right:12px;top:12px;z-index:5;padding:10px 12px;border-radius:10px;background:#fff7e6;color:#8a4b00;font-size:14px;font-weight:700;box-shadow:0 2px 8px #0002}" +
+      // 지도 칸을 아래로 50% 더 길게 두어, 지도 가운데(구급차 위치)가 화면 아래쪽 3/4 지점에 오게 한다 (실제 내비처럼 앞쪽을 넓게).
+      // 구급차를 화면 아래로 약 1cm(38px) 더 내리려고 지도 칸을 그만큼(×2) 더 길게 둔다 (2026-12-02 요청).
+      "#nav-map-inner{position:absolute;left:0;top:0;width:100%;height:calc(150% + 76px)}" +
+      "#nav-follow{position:absolute;right:12px;bottom:64px;z-index:5;border:0;border-radius:22px;padding:10px 14px;background:#0e6e80;color:#fff;font-weight:700;box-shadow:0 2px 8px #0004}" +
+      "#nav-banner{position:absolute;left:12px;right:12px;bottom:12px;margin:0;z-index:5;padding:10px 12px;border-radius:10px;background:#fff7e6;color:#8a4b00;font-size:14px;font-weight:700;box-shadow:0 2px 8px #0002}" +
       "#nav-sheet{background:#fff;padding:12px 16px;padding-bottom:max(12px,env(safe-area-inset-bottom));box-shadow:0 -2px 10px #0002}" +
       "#nav-name{font-size:17px;font-weight:800;color:#0b2a5b}#nav-stats{display:flex;gap:16px;margin:6px 0 10px;font-size:14px;color:#374151}#nav-stats b{font-size:20px;color:#111827;margin-right:2px}" +
       "#nav-actions{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}#nav-actions .btn{min-height:46px;white-space:nowrap;font-size:14px;padding:0 6px;justify-content:center}#nav-actions #nav-call[hidden]{display:none}" +
       "#nav-safety{margin:8px 0 0;font-size:12px;color:#6b7280}" +
-      ".nav-me{width:34px;height:34px;transform-origin:50% 50%}" +
+      ".nav-me{width:44px;height:72px;transform-origin:50% 50%;filter:drop-shadow(0 3px 3px #0004)}" +
       "</style>");
     document.body.insertAdjacentHTML("beforeend",
       '<section id="nav-mode" hidden role="dialog" aria-modal="true" aria-label="길안내">' +
-        '<div id="nav-turn" aria-live="polite"><span id="nav-arrow"></span><div><div id="nav-dist">-</div><div id="nav-text">경로를 불러오고 있어요.</div></div><div id="nav-then"></div></div>' +
-        '<div id="nav-map"><div id="nav-map-inner"></div><p id="nav-banner" hidden></p><button type="button" id="nav-follow" hidden>내 위치 따라가기</button></div>' +
+        '<div id="nav-map"><div id="nav-map-inner"></div>' +
+          '<div id="nav-turn" aria-live="polite"><span id="nav-arrow"></span><div><div id="nav-dist">-</div><div id="nav-text">경로를 불러오고 있어요.</div><div id="nav-then"></div></div></div>' +
+          '<div id="nav-center" hidden aria-hidden="true"><span id="nav-center-arrow"></span><b id="nav-center-dist"></b></div>' +
+          '<p id="nav-banner" hidden></p><button type="button" id="nav-follow" hidden>내 위치 따라가기</button></div>' +
         '<div id="nav-sheet"><div id="nav-name">-</div>' +
           '<div id="nav-stats"><span><b id="nav-left-km">-</b>남음</span><span><b id="nav-left-min">-</b>분</span><span>도착 <b id="nav-eta">-</b></span></div>' +
           '<div id="nav-actions"><a class="btn teal" id="nav-call" hidden aria-label="응급실 전화">전화</a>' +
@@ -105,7 +129,13 @@ window.medinaviNav = (() => {
     });
     $("#nav-sim").addEventListener("click", () => { if (nav) setSource(nav.sim ? "gps" : "sim"); });
     document.addEventListener("keydown", event => { if (event.key === "Escape" && nav) stop(); });
-    $("#nav-follow").addEventListener("click", () => { if (!nav) return; nav.follow = true; $("#nav-follow").hidden = true; if (nav.last) nav.map.setCenter(nav.last.latlng); });
+    $("#nav-follow").addEventListener("click", () => {
+      if (!nav) return;
+      nav.follow = true;
+      $("#nav-follow").hidden = true;
+      if (nav.gl) { nav.map.setTilt(TILT); nav.map.setZoom(ZOOM); }
+      if (nav.last) nav.map.setCenter(nav.last.latlng);
+    });
   }
   function paintButtons() {
     $("#nav-voice").textContent = nav.voice ? "음성 켬" : "음성 끔";
@@ -142,9 +172,13 @@ window.medinaviNav = (() => {
     for (let i = 1; i < path.length; i++) cum.push(cum[i - 1] + meters(path[i - 1], path[i]));
     Object.assign(nav, {route, path, cum, total: cum[cum.length - 1] || 1, seg: 0, along: 0, offCount: 0, said: new Set(),
                         guide: (route.guide || []).filter(item => item.i > 0).sort((a, b) => a.i - b.i)});
+    // 갈 길만 굵게 그린다 (지나온 길은 지움). 테두리 선 위에 밝은 선을 겹쳐 지도 위에서 잘 보이게 한다.
+    // 굵기: 예전 8px보다 약 3mm(11px) 두껍게 (2026-12-02 요청)
+    nav.latlngs = path.map(p => new naver.maps.LatLng(p[1], p[0]));
+    nav.lineEdge?.setMap(null);
     nav.line?.setMap(null);
-    nav.line = new naver.maps.Polyline({map: nav.map, path: path.map(p => new naver.maps.LatLng(p[1], p[0])),
-                                        strokeColor: "#147d52", strokeWeight: 8, strokeOpacity: 0.9});
+    nav.lineEdge = new naver.maps.Polyline({map: nav.map, path: nav.latlngs, strokeColor: "#0b5a37", strokeWeight: 21, strokeOpacity: 0.95, strokeLineCap: "round", strokeLineJoin: "round"});
+    nav.line = new naver.maps.Polyline({map: nav.map, path: nav.latlngs, strokeColor: "#22b26b", strokeWeight: 15, strokeOpacity: 1, strokeLineCap: "round", strokeLineJoin: "round"});
     nav.goal?.setMap(null);
     const end = path[path.length - 1];
     nav.goal = new naver.maps.Marker({map: nav.map, position: new naver.maps.LatLng(end[1], end[0]), zIndex: 200,
@@ -187,17 +221,31 @@ window.medinaviNav = (() => {
     }
     if (hit.off <= OFF_ROUTE_M || nav.sim) { nav.seg = hit.seg; nav.along = Math.max(nav.sim ? 0 : nav.along - 30, hit.along); }
     const shown = nav.sim || hit.off <= OFF_ROUTE_M ? hit.point : p;
-    const segEnd = nav.path[Math.min(nav.seg + 1, nav.path.length - 1)];
-    const heading = bearing(nav.path[nav.seg], segEnd);
+    // 진행 방향: 지금 위치에서 경로를 따라 40m 앞 지점 쪽. 모퉁이에서 화면이 갑자기 돌지 않게 조금씩 따라간다.
+    const ahead = pointAt(Math.min(nav.total, nav.along + 40)).point;
+    const target = meters(shown, ahead) > 3 ? bearing(shown, ahead) : (nav.heading ?? 0);
+    const turnBy = ((target - (nav.heading ?? target)) + 540) % 360 - 180;
+    nav.heading = ((nav.heading ?? target) + turnBy * (nav.sim ? 0.25 : 0.6) + 360) % 360;
+    const heading = nav.heading;
     const latlng = new naver.maps.LatLng(shown[1], shown[0]);
     nav.last = {latlng};
+    // 지나온 길은 지우고 지금 위치(경로 위로 맞춘 점)부터 목적지까지만 남긴다.
+    const rest = [new naver.maps.LatLng(hit.point[1], hit.point[0]), ...nav.latlngs.slice(nav.seg + 1)];
+    if (rest.length >= 2) { nav.line.setPath(rest); nav.lineEdge.setPath(rest); }
     if (!nav.me) {
       nav.me = new naver.maps.Marker({map: nav.map, position: latlng, zIndex: 400,
-        icon: {content: '<svg class="nav-me" viewBox="0 0 34 34"><circle cx="17" cy="17" r="15" fill="#0e6e80" stroke="#fff" stroke-width="3"/><path d="M17 7l7 17-7-4-7 4z" fill="#fff"/></svg>',
-               anchor: new naver.maps.Point(17, 17)}});
+        icon: {content: AMBULANCE, anchor: new naver.maps.Point(22, 36)}});
     } else nav.me.setPosition(latlng);
-    const arrow = nav.me.getElement?.()?.querySelector?.(".nav-me") || document.querySelector("#nav-map .nav-me");
-    if (arrow) arrow.style.transform = "rotate(" + heading + "deg)";
+    // GL 지도면 지도를 진행 방향으로 돌려 구급차는 늘 위를 향하고, 평면 지도면 구급차만 돌린다.
+    const turnable = nav.gl && nav.follow;
+    if (turnable) {
+      nav.map.setRotation(heading);
+      // 지도를 처음 만들 때 준 기울기가 적용되지 않는 경우가 있어, 따라가는 동안에는 기울기를 계속 맞춘다.
+      if (Math.abs((nav.map.getTilt?.() || 0) - TILT) > 1) nav.map.setTilt(TILT);
+    }
+    const car = nav.me.getElement?.()?.querySelector?.(".nav-me") || document.querySelector("#nav-map .nav-me");
+    const mapTurn = nav.gl ? (nav.map.getRotation?.() || 0) : 0;
+    if (car) car.style.transform = "rotate(" + ((heading - mapTurn + 360) % 360) + "deg)";
     if (nav.follow) nav.map.setCenter(latlng);
     paint();
   }
@@ -212,6 +260,7 @@ window.medinaviNav = (() => {
     const ahead = nav.guide.filter(item => nav.cum[item.i] > nav.along + 3);
     const next = ahead[0];
     if (!next) {
+      $("#nav-center").hidden = true;
       $("#nav-arrow").innerHTML = arrowSvg(0);
       $("#nav-dist").textContent = distText(left);
       $("#nav-text").textContent = "목적지까지 경로를 따라가세요";
@@ -223,6 +272,14 @@ window.medinaviNav = (() => {
     $("#nav-arrow").innerHTML = arrowSvg(turn.angle);
     $("#nav-dist").textContent = distText(toTurn);
     $("#nav-text").textContent = next.text || turn.word;
+    // 좌·우회전(직진·도착이 아닌 분기점)이 300m 안이면 화면 가운데에 남은 거리를 깜빡이며 보여 준다.
+    const turning = typeof turn.angle === "string" ? turn.angle === "u" : Math.abs(turn.angle) >= 30;
+    const center = $("#nav-center");
+    if (turning && toTurn <= 300) {
+      if (center.dataset.key !== String(next.i)) { center.dataset.key = String(next.i); $("#nav-center-arrow").innerHTML = arrowSvg(turn.angle); }
+      $("#nav-center-dist").textContent = distText(toTurn);
+      center.hidden = false;
+    } else center.hidden = true;
     const after = ahead[1];
     $("#nav-then").textContent = after && nav.cum[after.i] - nav.cum[next.i] < 300 ? "이어서 " + turnOf(after.type).word : "";
     // 음성: 분기점마다 멀리서 한 번, 가까이서 한 번만 말한다.
@@ -240,6 +297,7 @@ window.medinaviNav = (() => {
     nav.arrived = true;
     stopSource();
     banner("");
+    $("#nav-center").hidden = true;
     $("#nav-arrow").innerHTML = arrowSvg("flag");
     $("#nav-dist").textContent = "도착";
     $("#nav-text").textContent = nav.hospital.dutyName + " 부근이에요. 응급실 입구를 확인해 주세요.";
@@ -280,12 +338,12 @@ window.medinaviNav = (() => {
     if (nav.sim) {
       banner("시연 주행 중이에요 (경로를 따라 4배속으로 움직여요).");
       nav.timer = setInterval(() => {
-        const along = Math.min(nav.total, nav.along + SIM_SPEED * SIM_SPEEDUP * 0.5);
+        const along = Math.min(nav.total, nav.along + SIM_SPEED * SIM_SPEEDUP * SIM_TICK / 1000);
         const at = pointAt(along);
         nav.seg = at.seg;
         nav.along = along;
         update(at.point[0], at.point[1]);
-      }, 500);
+      }, SIM_TICK);
       return;
     }
     if (!navigator.geolocation) {
@@ -316,9 +374,11 @@ window.medinaviNav = (() => {
     $("#nav-arrow").innerHTML = arrowSvg(0);
     $("#nav-dist").textContent = "-";
     $("#nav-text").textContent = "경로를 불러오고 있어요.";
-    const map = new naver.maps.Map($("#nav-map-inner"), {center: new naver.maps.LatLng(origin.latitude, origin.longitude), zoom: 17,
-                                                          scaleControl: false, mapDataControl: false});
-    nav = {hospital, map, voice: true, follow: true, sim: false};
+    // GL(벡터) 지도로 기울이고 돌린다. 기기가 GL을 못 쓰면 네이버 지도가 평면 지도로 대신 그린다.
+    const map = new naver.maps.Map($("#nav-map-inner"), {gl: true, tilt: TILT, rotation: 0, center: new naver.maps.LatLng(origin.latitude, origin.longitude),
+                                                          zoom: ZOOM, scaleControl: false, mapDataControl: false, zoomControl: false});
+    const gl = typeof map.setRotation === "function" && typeof map.setTilt === "function";
+    nav = {hospital, map, gl, voice: true, follow: true, sim: false};
     naver.maps.Event.addListener(map, "dragstart", () => { if (!nav) return; nav.follow = false; $("#nav-follow").hidden = false; });
     paintButtons();
     try {
@@ -347,6 +407,7 @@ window.medinaviNav = (() => {
     box.hidden = true;
     banner("");
     $("#nav-follow").hidden = true;
+    $("#nav-center").hidden = true;
     $("#nav-map-inner").replaceChildren();
     document.body.style.overflow = "";
     document.dispatchEvent(new CustomEvent("medinavi-nav", {detail: {hpid, state: "stop"}}));
